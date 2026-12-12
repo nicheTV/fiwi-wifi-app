@@ -27,22 +27,25 @@ jobs:
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
 
-          cat >> android/build.gradle.kts << 'GRADLE_EOF'
+                    cat >> android/build.gradle.kts << 'GRADLE_EOF'
 
-          subprojects {
-              afterEvaluate {
-                  extensions.findByName("android")?.let { ext ->
-                      for (methodName in listOf("setCompileSdk", "compileSdkVersion", "setCompileSdkVersion")) {
-                          try {
-                              ext.javaClass.getMethod(methodName, Int::class.javaPrimitiveType).invoke(ext, 36)
-                              break
-                          } catch (_: Exception) {}
-                      }
+          // Force compileSdk 36 on every subproject right before AAR-metadata checks run.
+          // Avoids "Cannot run Project.afterEvaluate when already evaluated" by using the task graph.
+          gradle.taskGraph.whenReady {
+              rootProject.allprojects.forEach { proj ->
+                  val androidExt = proj.extensions.findByName("android") ?: return@forEach
+                  for (methodName in listOf("setCompileSdk", "compileSdkVersion", "setCompileSdkVersion")) {
+                      try {
+                          androidExt.javaClass
+                              .getMethod(methodName, Int::class.javaPrimitiveType)
+                              .invoke(androidExt, 36)
+                          break
+                      } catch (_: Exception) {}
                   }
               }
           }
           GRADLE_EOF
-
+          
           echo "----- $MANIFEST -----"
           cat "$MANIFEST"
           echo "----- android/build.gradle.kts (tail) -----"
