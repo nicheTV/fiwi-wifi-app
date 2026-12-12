@@ -27,20 +27,25 @@ jobs:
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
 
-                    cat >> android/build.gradle.kts << 'GRADLE_EOF'
+                              cat >> android/build.gradle.kts << 'GRADLE_EOF'
 
-          // Force compileSdk 36 on every subproject right before AAR-metadata checks run.
-          // Avoids "Cannot run Project.afterEvaluate when already evaluated" by using the task graph.
-          gradle.taskGraph.whenReady {
+          // Force compileSdk 36 on every subproject after their own build scripts run.
+          // Uses Groovy property-setting (not reflection) so it works on AGP 8.x's
+          // Kotlin-DSL-wrapped CommonExtension object.
+          gradle.projectsEvaluated {
               rootProject.allprojects.forEach { proj ->
                   val androidExt = proj.extensions.findByName("android") ?: return@forEach
-                  for (methodName in listOf("setCompileSdk", "compileSdkVersion", "setCompileSdkVersion")) {
+                  try {
+                      androidExt.withGroovyBuilder {
+                          setProperty("compileSdk", 36)
+                      }
+                  } catch (_: Throwable) {
+                      // Fallback for AGP versions where compileSdk isn't directly settable
                       try {
-                          androidExt.javaClass
-                              .getMethod(methodName, Int::class.javaPrimitiveType)
-                              .invoke(androidExt, 36)
-                          break
-                      } catch (_: Exception) {}
+                          androidExt.withGroovyBuilder {
+                              setProperty("compileSdkVersion", 36)
+                          }
+                      } catch (_: Throwable) {}
                   }
               }
           }
