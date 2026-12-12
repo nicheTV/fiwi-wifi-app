@@ -637,10 +637,13 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isConnected = _status == 'CONNECTED';
-    final accent = isConnected
+    final connected = _status == 'CONNECTED';
+    final connecting = _status == 'CONNECTING';
+    final statusColor = connected
         ? const Color(0xFF00E5A8)
-        : (_status == 'CONNECTING' ? Colors.amberAccent : Colors.redAccent);
+        : connecting
+            ? Colors.amberAccent
+            : Colors.white70;
 
     return Scaffold(
       body: Container(
@@ -656,14 +659,13 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
           ),
         ),
         child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     GestureDetector(
                       onTap: _handleSecretTap,
@@ -671,191 +673,85 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'FiWi Wi-Fi',
+                            'FiWi',
                             style: TextStyle(
-                              fontSize: 24,
+                              fontSize: 28,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
+                          SizedBox(height: 4),
                           Text(
-                            'For Us Many Ones',
+                            'Your connection, simplified',
                             style: TextStyle(
-                              fontSize: 12,
-                              letterSpacing: 1.4,
+                              fontSize: 13,
                               color: Color(0xFF00E5A8),
                             ),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(height: 32),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
                         color: const Color(0xFF121A24),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _routerReachable
-                              ? const Color(0xFF00E5A8).withOpacity(0.4)
-                              : Colors.white12,
-                        ),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: statusColor.withOpacity(0.3)),
                       ),
-                      child: Row(
+                      child: Column(
                         children: [
                           Icon(
-                            _routerReachable ? Icons.router : Icons.wifi_off,
-                            size: 16,
-                            color: _routerReachable
-                                ? const Color(0xFF00E5A8)
-                                : Colors.grey,
+                            connected
+                                ? Icons.wifi_rounded
+                                : connecting
+                                    ? Icons.wifi_find_rounded
+                                    : Icons.wifi_off_rounded,
+                            size: 58,
+                            color: statusColor,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(height: 16),
                           Text(
-                            _routerReachable ? 'Router Linked' : 'Offline',
-                            style: const TextStyle(fontSize: 12),
+                            connected
+                                ? 'FiWi is connected'
+                                : connecting
+                                    ? 'Connecting'
+                                    : _routerReachable
+                                        ? 'FiWi is preparing'
+                                        : 'FiWi device unavailable',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _routerReachable
+                                ? 'Your FiWi connection is being managed automatically.'
+                                : 'Connect to your FiWi Wi-Fi network to check its status.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-
-                // Main Interactive Power Orb & Status Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF121A24).withOpacity(0.9),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: accent.withOpacity(0.35)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accent.withOpacity(0.12),
-                        blurRadius: 24,
-                        spreadRadius: 2,
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF121A24),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white10),
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      GestureDetector(
-                        onTap: () => _sendControl(_running ? 'stop' : 'start'),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 350),
-                          width: 112,
-                          height: 112,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: accent.withOpacity(0.14),
-                            border: Border.all(color: accent, width: 3),
-                            boxShadow: [
-                              BoxShadow(
-                                color: accent.withOpacity(0.3),
-                                blurRadius: 22,
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _running
-                                ? Icons.power_settings_new_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 52,
-                            color: accent,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        _status,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          color: accent,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _running
-                            ? 'Tap orb to disconnect tunnel'
-                            : 'Tap orb to launch secure tunnel',
-                        style: const TextStyle(fontSize: 12, color: Colors.white60),
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF1B2736),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: const Icon(Icons.sync_rounded, size: 18),
-                              label: const Text('Switch Node'),
-                              onPressed: _running ? () => _sendControl('rotate') : null,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF00E5A8),
-                                foregroundColor: Colors.black,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: const Icon(Icons.folder_special_rounded, size: 18),
-                              label: const Text(
-                                'Load .folder',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              onPressed: _importAndPushFolder,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 22),
-                const Text(
-                  'Connection Analytics',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Live Fiwi Signal & tunnel health — zero background drain',
-                  style: TextStyle(fontSize: 12, color: Colors.white54),
-                ),
-                const SizedBox(height: 12),
-
-                // Live "Fiwi Signal" Card
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF121A24),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
+                      child: Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(11),
                             decoration: BoxDecoration(
                               color: const Color(0xFF00E5A8).withOpacity(0.12),
                               borderRadius: BorderRadius.circular(12),
@@ -863,126 +759,88 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                             child: const Icon(
                               Icons.cell_tower_rounded,
                               color: Color(0xFF00E5A8),
-                              size: 22,
+                              size: 24,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Fiwi Signal • $_networkType',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Colors.white,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'FiWi Cellular',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _signalQualityText(),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white60,
+                                const SizedBox(height: 4),
+                                Text(
+                                  !_routerReachable || _signalBars == 0
+                                      ? 'Signal unavailable'
+                                      : _signalBars == 4
+                                          ? 'Excellent signal'
+                                          : _signalBars == 3
+                                              ? 'Strong signal'
+                                              : _signalBars == 2
+                                                  ? 'Fair signal'
+                                                  : 'Weak signal',
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 12,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
+                          _buildSignalBarsWidget(),
                         ],
                       ),
-                      _buildSignalBarsWidget(),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // 2x2 User-Friendly Analytics Grid (No Raw Logs, No Data Usage Counter)
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.48,
-                  children: [
-                    _analyticsTile(
-                      icon: Icons.folder_rounded,
-                      label: 'Active Bundle',
-                      value: _folderName,
-                      sub: '$_totalConfigs nodes locked',
                     ),
-                    _analyticsTile(
-                      icon: Icons.dns_rounded,
-                      label: 'Current Route',
-                      value: _activeName,
-                      sub: _totalConfigs == 0
-                          ? 'No route loaded'
-                          : 'Node ${_activeIndex + 1} of $_totalConfigs',
-                    ),
-                    _analyticsTile(
-                      icon: Icons.timer_rounded,
-                      label: 'Session Uptime',
-                      value: _uptimeLabel(),
-                      sub: isConnected ? 'Tunnel protected' : 'Standby mode',
-                    ),
-                    _analyticsTile(
-                      icon: Icons.event_available_rounded,
-                      label: 'Plan Validity',
-                      value: _daysRemainingLabel(),
-                      sub: 'Exp: ${_expiryDateLabel()}',
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF121A24),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.lock_outline_rounded,
+                              color: Colors.white54, size: 22),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'FiWi configuration',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Updates are delivered securely through the FiWi app.',
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.lock_rounded,
+                              color: Colors.white38, size: 18),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 14),
-                // Link Health Bar
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF121A24),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Tunnel Stability & Link Health',
-                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                          ),
-                          Text(
-                            '${(_healthScore() * 100).toInt()}%',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          value: _healthScore(),
-                          minHeight: 8,
-                          backgroundColor: Colors.white10,
-                          valueColor: AlwaysStoppedAnimation<Color>(accent),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        isConnected
-                            ? 'Encrypted traffic is flowing smoothly through your FiWi gateway.'
-                            : 'Load a .folder bundle or tap Start to establish your encrypted link.',
-                        style: const TextStyle(fontSize: 12, color: Colors.white60),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
