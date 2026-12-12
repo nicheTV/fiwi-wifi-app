@@ -1113,33 +1113,40 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
   }
 
   Future<void> _loadExistingFolderIntoBuilder() async {
-  final result = await FilePicker.platform.pickFiles(type: FileType.any);
-  if (result == null || result.files.isEmpty) return;
+    final result = await FilePicker.platform.pickFiles(type: FileType.any);
+    if (result == null || result.files.isEmpty) return;
 
-  try {
-    final platformFile = result.files.single;
-    final bytes = await platformFile.readAsBytes();
-    if (bytes == null) {
-      // Handle the error
-      return;
-    }
-    final content = utf8.decode(bytes);
-    final decoded = await FolderCrypto.decryptFolder(content);
-
-    // The rest of your logic (setState, etc.) remains unchanged
-    setState(() {
-      // ...
-    });
-    // ...
-  } catch (_) {
-    // ...
-  }
-}
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to decrypt .folder file')),
-        );
+    try {
+      final bytes = await result.files.single.readAsBytes();
+      if (bytes == null) {
+        throw Exception('Could not read the selected file.');
       }
+
+      final content = utf8.decode(bytes).trim();
+      final decoded = await FolderCrypto.decryptFolder(content);
+
+      if (!mounted) return;
+      setState(() {
+        _folderNameCtrl.text = decoded.folderName;
+        _selectedExpiryDate = decoded.expiresAt == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(
+                decoded.expiresAt * 1000,
+              );
+        _autoStart = decoded.autoStart;
+        _profiles
+          ..clear()
+          ..addAll(decoded.profiles);
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Configuration folder loaded for editing.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to decrypt or read .folder file.')),
+      );
     }
   }
 
