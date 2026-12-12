@@ -413,27 +413,35 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   }
 
   Future<void> _importAndPushFolder() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.any);
-    if (result == null || result.files.single.path == null) return;
+  final result = await FilePicker.platform.pickFiles(type: FileType.any);
+  if (result == null || result.files.isEmpty) return;
 
-    try {
-      final file = File(result.files.single.path!);
-      final encryptedContent = await file.readAsString();
-      await FolderCrypto.decryptFolder(encryptedContent);
-
-      final res = await http.post(
-        Uri.parse(routerUrl('/api/upload')),
-        body: encryptedContent.trim(),
-      );
-      if (res.statusCode == 200) {
-        _showSnack('Locked .folder activated on router!');
-        _fetchStatus();
-      } else {
-        _showSnack('Router rejected .folder file.');
-      }
-    } catch (_) {
-      _showSnack('Invalid or incompatible .folder file.');
+  try {
+    final platformFile = result.files.single;
+    // Read file data using the new API
+    final bytes = await platformFile.readAsBytes();
+    if (bytes == null) {
+      _showSnack('Could not read file content.');
+      return;
     }
+    final encryptedContent = utf8.decode(bytes);
+
+    // The rest of your logic remains unchanged
+    await FolderCrypto.decryptFolder(encryptedContent);
+
+    final res = await http.post(
+      Uri.parse(routerUrl('/api/upload')),
+      body: encryptedContent.trim(),
+    );
+    if (res.statusCode == 200) {
+      _showSnack('Locked .folder activated on router!');
+      _fetchStatus();
+    } else {
+      _showSnack('Router rejected .folder file.');
+    }
+  } catch (_) {
+    _showSnack('Invalid or incompatible .folder file.');
+  }
   }
 
   void _handleSecretTap() {
