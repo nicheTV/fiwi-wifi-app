@@ -1,0 +1,1562 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'package:cryptography/cryptography.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Must match folderKey in OpenWrt Go daemon (32 bytes)
+const String sharedAesKey = 'MyVpnSecretKey2026JamaicaOpenWrt';
+
+// Hardcoded at compile time from GitHub Secret DEV_PIN
+const String compiledDevPin = String.fromEnvironment('DEV_PIN', defaultValue: '');
+
+const String routerHost = '192.168.8.1';
+const int routerPort = 8080;
+
+String routerUrl(String path) => 'http://$routerHost:$routerPort$path';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const FiWiWifiApp());
+}
+
+class FiWiWifiApp extends StatelessWidget {
+  const FiWiWifiApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'FiWi Wi-Fi',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF00E5A8),
+          brightness: Brightness.dark,
+        ),
+        scaffoldBackgroundColor: const Color(0xFF0A0F14),
+        cardColor: const Color(0xFF121A24),
+      ),
+      home: const AnimatedSplashScreen(),
+    );
+  }
+}
+
+class ServerProfile {
+  String name;
+  String proxyHost;
+  int proxyPort;
+  bool useTls;
+  String sni;
+  String payload;
+  String sshHost;
+  int sshPort;
+  String sshUser;
+  String sshPass;
+
+  ServerProfile({
+    required this.name,
+    required this.proxyHost,
+    required this.proxyPort,
+    this.useTls = false,
+    this.sni = '',
+    required this.payload,
+    required this.sshHost,
+    required this.sshPort,
+    required this.sshUser,
+    required this.sshPass,
+  });
+
+  factory ServerProfile.fromJson(Map<String, dynamic> json) => ServerProfile(
+        name: json['name'] ?? 'Node',
+        proxyHost: json['proxy_host'] ?? '',
+        proxyPort: json['proxy_port'] ?? 80,
+        useTls: json['use_tls'] ?? false,
+        sni: json['sni'] ?? '',
+        payload: json['payload'] ?? '',
+        sshHost: json['ssh_host'] ?? '',
+        sshPort: json['ssh_port'] ?? 22,
+        sshUser: json['ssh_user'] ?? '',
+        sshPass: json['ssh_pass'] ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'proxy_host': proxyHost,
+        'proxy_port': proxyPort,
+        'use_tls': useTls,
+        'sni': sni,
+        'payload': payload,
+        'ssh_host': sshHost,
+        'ssh_port': sshPort,
+        'ssh_user': sshUser,
+        'ssh_pass': sshPass,
+      };
+}
+
+class DecryptedFolderData {
+  final String folderName;
+  final int expiresAt;
+  final bool autoStart;
+  final List<ServerProfile> profiles;
+
+  DecryptedFolderData({
+    required this.folderName,
+    required this.expiresAt,
+    required this.autoStart,
+    required this.profiles,
+  });
+}
+
+class FolderCrypto {
+  static Future<String> encryptFolder({
+    required String folderName,
+    required int expiresAt,
+    required bool autoStart,
+    required List<ServerProfile> profiles,
+  }) async {
+    final payloadMap = {
+      'folder_name': folderName,
+      'expires_at': expiresAt,
+      'auto_start': autoStart,
+      'profiles': profiles.map((p) => p.toJson()).toList(),
+    };
+    final plainBytes = utf8.encode(jsonEncode(payloadMap));
+
+    final algorithm = AesGcm.with256bits();
+    final secretKey = SecretKey(utf8.encode(sharedAesKey));
+    final nonce = algorithm.newNonce();
+
+    final secretBox = await algorithm.encrypt(
+      plainBytes,
+      secretKey: secretKey,
+      nonce: nonce,
+    );
+
+    final combined = <int>[
+      ...secretBox.nonce,
+      ...secretBox.cipherText,
+      ...secretBox.mac.bytes,
+    ];
+    return base64Encode(combined);
+  }
+
+  static Future<DecryptedFolderData> decryptFolder(String base64Input) async {
+    final raw = base64Decode(base64Input.trim());
+    if (raw.length < 28) {
+      throw Exception('Corrupted .folder file');
+    }
+    final nonce = raw.sublist(0, 12);
+    final macBytes = raw.sublist(raw.length - 16);
+    final cipherText = raw.sublist(12, raw.length - 16);
+
+    final algorithm = AesGcm.with256bits();
+    final secretKey = SecretKey(utf8.encode(sharedAesKey));
+    final secretBox = SecretBox(cipherText, nonce: nonce, mac: Mac(macBytes));
+
+    final plainBytes = await algorithm.decrypt(secretBox, secretKey: secretKey);
+    final map = jsonDecode(utf8.decode(plainBytes)) as Map<String, dynamic>;
+    final rawProfiles = (map['profiles'] as List<dynamic>? ?? []);
+
+    return DecryptedFolderData(
+      folderName: map['folder_name'] ?? 'Imported-Folder',
+      expiresAt: map['expires_at'] ?? 0,
+      autoStart: map['auto_start'] ?? true,
+      profiles: rawProfiles
+          .map((e) => ServerProfile.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+}
+
+class AnimatedSplashScreen extends StatefulWidget {
+  const AnimatedSplashScreen({super.key});
+
+  @override
+  State<AnimatedSplashScreen> createState() => _AnimatedSplashScreenState();
+}
+
+class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fadeAnim;
+  late final Animation<double> _scaleAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..forward();
+
+    _fadeAnim = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _scaleAnim = Tween<double>(begin: 0.82, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+
+    Timer(const Duration(milliseconds: 2400), () {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 500),
+          pageBuilder: (_, __, ___) => const ClientDashboardScreen(),
+          transitionsBuilder: (_, anim, __, child) =>
+              FadeTransition(opacity: anim, child: child),
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.15),
+            radius: 1.1,
+            colors: [
+              Color(0xFF103832),
+              Color(0xFF0A0F14),
+            ],
+          ),
+        ),
+        child: Center(
+          child: FadeTransition(
+            opacity: _fadeAnim,
+            child: ScaleTransition(
+              scale: _scaleAnim,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF00E5A8).withOpacity(0.12),
+                      border: Border.all(
+                        color: const Color(0xFF00E5A8).withOpacity(0.55),
+                        width: 2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF00E5A8).withOpacity(0.28),
+                          blurRadius: 32,
+                          spreadRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.wifi_tethering_rounded,
+                      size: 68,
+                      color: Color(0xFF00E5A8),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'FiWi Wi-Fi',
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'For Us Many Ones',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 2.0,
+                      color: Color(0xFF00E5A8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+class ClientDashboardScreen extends StatefulWidget {
+  const ClientDashboardScreen({super.key});
+
+  @override
+  State<ClientDashboardScreen> createState() => _ClientDashboardScreenState();
+}
+
+class _ClientDashboardScreenState extends State<ClientDashboardScreen>
+    with WidgetsBindingObserver {
+  Timer? _pollTimer;
+  bool _isForeground = true;
+  bool _routerReachable = false;
+  bool _running = false;
+  String _status = 'SEARCHING ROUTER';
+  String _folderName = 'None';
+  String _activeName = '-';
+  int _activeIndex = 0;
+  int _totalConfigs = 0;
+  int _expiresAt = 0;
+
+  // Live "Fiwi Signal" cellular state (no data usage counter)
+  int _signalBars = 0;
+  int _signalDbm = -120;
+  String _networkType = 'LTE';
+  String _carrier = 'Fiwi Signal';
+
+  List<String> _rawLogs = [];
+  DateTime? _connectedSince;
+  int _secretTapCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _fetchStatus();
+    _startPolling();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    if (_isForeground) {
+      _fetchStatus();
+      _startPolling();
+    } else {
+      _pollTimer?.cancel();
+    }
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_isForeground) _fetchStatus();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchStatus() async {
+    try {
+      final res = await http
+          .get(Uri.parse(routerUrl('/api/status')))
+          .timeout(const Duration(seconds: 2));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (!mounted) return;
+        final newStatus = data['status'] ?? 'IDLE';
+        setState(() {
+          _routerReachable = true;
+          _running = data['running'] ?? false;
+          _status = newStatus;
+          _folderName =
+              (data['folder_name'] ?? '').isEmpty ? 'None' : data['folder_name'];
+          _activeName =
+              (data['active_name'] ?? '').isEmpty ? '-' : data['active_name'];
+          _activeIndex = data['active_index'] ?? 0;
+          _totalConfigs = data['total_configs'] ?? 0;
+          _expiresAt = data['expires_at'] ?? 0;
+
+          // Live Fiwi Signal telemetry
+          _signalBars = (data['signal_bars'] ?? 3).clamp(0, 4);
+          _signalDbm = data['signal_dbm'] ?? -88;
+          _networkType = (data['network_type'] ?? 'LTE').toString();
+          _carrier = (data['carrier'] ?? 'Fiwi Signal').toString();
+
+          _rawLogs = List<String>.from(data['logs'] ?? []);
+          if (newStatus == 'CONNECTED') {
+            _connectedSince ??= DateTime.now();
+          } else {
+            _connectedSince = null;
+          }
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _routerReachable = false;
+        _status = 'ROUTER OFFLINE';
+        _signalBars = 0;
+        _connectedSince = null;
+      });
+    }
+  }
+
+  Future<void> _sendControl(String action) async {
+    try {
+      await http.get(Uri.parse(routerUrl('/api/control?action=$action')));
+      await Future.delayed(const Duration(milliseconds: 300));
+      _fetchStatus();
+    } catch (_) {
+      _showSnack('Connect to FiWi Wi-Fi router first.');
+    }
+  }
+
+  Future<void> _importAndPushFolder() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.any);
+    if (result == null || result.files.single.path == null) return;
+
+    try {
+      final file = File(result.files.single.path!);
+      final encryptedContent = await file.readAsString();
+      await FolderCrypto.decryptFolder(encryptedContent);
+
+      final res = await http.post(
+        Uri.parse(routerUrl('/api/upload')),
+        body: encryptedContent.trim(),
+      );
+      if (res.statusCode == 200) {
+        _showSnack('Locked .folder activated on router!');
+        _fetchStatus();
+      } else {
+        _showSnack('Router rejected .folder file.');
+      }
+    } catch (_) {
+      _showSnack('Invalid or incompatible .folder file.');
+    }
+  }
+
+  void _handleSecretTap() {
+    _secretTapCount++;
+    if (_secretTapCount >= 5) {
+      _secretTapCount = 0;
+      _handleDevAccess();
+    }
+  }
+
+  Future<void> _handleDevAccess() async {
+    if (compiledDevPin.isNotEmpty) {
+      _showPinUnlockDialog(compiledDevPin, isCompiledHardcoded: true);
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedPin = prefs.getString('dev_master_pin');
+    if (savedPin == null || savedPin.isEmpty) {
+      _showFirstTimePinSetup(prefs);
+    } else {
+      _showPinUnlockDialog(savedPin, isCompiledHardcoded: false);
+    }
+  }
+
+  void _showFirstTimePinSetup(SharedPreferences prefs) {
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF121A24),
+        title: const Text('First-Time Dev PIN Setup'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Set your Dev PIN. Add DEV_PIN in GitHub Secrets to bake your PIN permanently into exported APKs.',
+              style: TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Create PIN (min 4 digits)'),
+            ),
+            TextField(
+              controller: confirmCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Confirm PIN'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF00E5A8),
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () async {
+              final p1 = pinCtrl.text.trim();
+              final p2 = confirmCtrl.text.trim();
+              if (p1.length < 4 || p1 != p2) {
+                _showSnack('PINs must match and be at least 4 digits.');
+                return;
+              }
+              await prefs.setString('dev_master_pin', p1);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              _openDevBuilder(isCompiledHardcoded: false);
+            },
+            child: const Text('Save & Open Dev'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPinUnlockDialog(String expectedPin, {required bool isCompiledHardcoded}) {
+    final pinCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF121A24),
+        title: const Text('FiWi Dev Area'),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Enter Master Dev PIN'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF00E5A8),
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              if (pinCtrl.text.trim() == expectedPin) {
+                Navigator.pop(ctx);
+                _openDevBuilder(isCompiledHardcoded: isCompiledHardcoded);
+              } else {
+                Navigator.pop(ctx);
+                _showSnack('Incorrect Dev PIN');
+              }
+            },
+            child: const Text('Unlock'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openDevBuilder({required bool isCompiledHardcoded}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DevBuilderScreen(
+          initialLogs: _rawLogs,
+          isCompiledHardcoded: isCompiledHardcoded,
+        ),
+      ),
+    ).then((_) => _fetchStatus());
+  }
+
+  void _showSnack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String _daysRemainingLabel() {
+    if (_expiresAt == 0) return 'Unlimited';
+    final exp = DateTime.fromMillisecondsSinceEpoch(_expiresAt * 1000);
+    final diff = exp.difference(DateTime.now());
+    if (diff.isNegative) return 'Expired';
+    if (diff.inDays >= 1) return '${diff.inDays}d ${diff.inHours % 24}h left';
+    return '${math.max(1, diff.inHours)}h left';
+  }
+
+  String _expiryDateLabel() {
+    if (_expiresAt == 0) return 'No Expiry';
+    final dt = DateTime.fromMillisecondsSinceEpoch(_expiresAt * 1000);
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+
+  String _uptimeLabel() {
+    if (_connectedSince == null) return '00:00:00';
+    final d = DateTime.now().difference(_connectedSince!);
+    final h = d.inHours.toString().padLeft(2, '0');
+    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  String _signalQualityText() {
+    if (!_routerReachable || _signalBars == 0) return 'Searching tower...';
+    if (_signalBars == 4) return 'Excellent ($_signalDbm dBm)';
+    if (_signalBars == 3) return 'Strong ($_signalDbm dBm)';
+    if (_signalBars == 2) return 'Fair ($_signalDbm dBm)';
+    return 'Weak ($_signalDbm dBm)';
+  }
+
+  double _healthScore() {
+    if (!_routerReachable) return 0.0;
+    if (_status == 'CONNECTED') return 1.0;
+    if (_status == 'CONNECTING') return 0.55;
+    return 0.25;
+  }
+
+  Widget _buildSignalBarsWidget() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: List.generate(4, (index) {
+        final active = _routerReachable && index < _signalBars;
+        return Container(
+          width: 5,
+          height: 7.0 + (index * 4.0),
+          margin: const EdgeInsets.only(left: 3),
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF00E5A8) : Colors.white24,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        );
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isConnected = _status == 'CONNECTED';
+    final accent = isConnected
+        ? const Color(0xFF00E5A8)
+        : (_status == 'CONNECTING' ? Colors.amberAccent : Colors.redAccent);
+
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF0E1D22),
+              Color(0xFF0A0F14),
+              Color(0xFF090D12),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    GestureDetector(
+                      onTap: _handleSecretTap,
+                      child: const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'FiWi Wi-Fi',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            'For Us Many Ones',
+                            style: TextStyle(
+                              fontSize: 12,
+                              letterSpacing: 1.4,
+                              color: Color(0xFF00E5A8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF121A24),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _routerReachable
+                              ? const Color(0xFF00E5A8).withOpacity(0.4)
+                              : Colors.white12,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _routerReachable ? Icons.router : Icons.wifi_off,
+                            size: 16,
+                            color: _routerReachable
+                                ? const Color(0xFF00E5A8)
+                                : Colors.grey,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _routerReachable ? 'Router Linked' : 'Offline',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+
+                // Main Interactive Power Orb & Status Card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121A24).withOpacity(0.9),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: accent.withOpacity(0.35)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withOpacity(0.12),
+                        blurRadius: 24,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        onTap: () => _sendControl(_running ? 'stop' : 'start'),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 350),
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent.withOpacity(0.14),
+                            border: Border.all(color: accent, width: 3),
+                            boxShadow: [
+                              BoxShadow(
+                                color: accent.withOpacity(0.3),
+                                blurRadius: 22,
+                              ),
+                            ],
+                          ),
+                          child: Icon(
+                            _running
+                                ? Icons.power_settings_new_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 52,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        _status,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.2,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _running
+                            ? 'Tap orb to disconnect tunnel'
+                            : 'Tap orb to launch secure tunnel',
+                        style: const TextStyle(fontSize: 12, color: Colors.white60),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF1B2736),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: const Icon(Icons.sync_rounded, size: 18),
+                              label: const Text('Switch Node'),
+                              onPressed: _running ? () => _sendControl('rotate') : null,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF00E5A8),
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: const Icon(Icons.folder_special_rounded, size: 18),
+                              label: const Text(
+                                'Load .folder',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: _importAndPushFolder,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 22),
+                const Text(
+                  'Connection Analytics',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Live Fiwi Signal & tunnel health — zero background drain',
+                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+                const SizedBox(height: 12),
+
+                // Live "Fiwi Signal" Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121A24),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00E5A8).withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.cell_tower_rounded,
+                              color: Color(0xFF00E5A8),
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Fiwi Signal • $_networkType',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _signalQualityText(),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white60,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      _buildSignalBarsWidget(),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 2x2 User-Friendly Analytics Grid (No Raw Logs, No Data Usage Counter)
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.48,
+                  children: [
+                    _analyticsTile(
+                      icon: Icons.folder_rounded,
+                      label: 'Active Bundle',
+                      value: _folderName,
+                      sub: '$_totalConfigs nodes locked',
+                    ),
+                    _analyticsTile(
+                      icon: Icons.dns_rounded,
+                      label: 'Current Route',
+                      value: _activeName,
+                      sub: _totalConfigs == 0
+                          ? 'No route loaded'
+                          : 'Node ${_activeIndex + 1} of $_totalConfigs',
+                    ),
+                    _analyticsTile(
+                      icon: Icons.timer_rounded,
+                      label: 'Session Uptime',
+                      value: _uptimeLabel(),
+                      sub: isConnected ? 'Tunnel protected' : 'Standby mode',
+                    ),
+                    _analyticsTile(
+                      icon: Icons.event_available_rounded,
+                      label: 'Plan Validity',
+                      value: _daysRemainingLabel(),
+                      sub: 'Exp: ${_expiryDateLabel()}',
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+                // Link Health Bar
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121A24),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Tunnel Stability & Link Health',
+                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                          Text(
+                            '${(_healthScore() * 100).toInt()}%',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: _healthScore(),
+                          minHeight: 8,
+                          backgroundColor: Colors.white10,
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isConnected
+                            ? 'Encrypted traffic is flowing smoothly through your FiWi gateway.'
+                            : 'Load a .folder bundle or tap Start to establish your encrypted link.',
+                        style: const TextStyle(fontSize: 12, color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _analyticsTile({
+    required IconData icon,
+    required String label,
+    required String value,
+    required String sub,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF121A24),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: const Color(0xFF00E5A8)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+          Text(
+            sub,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
+}
+class DevBuilderScreen extends StatefulWidget {
+  final List<String> initialLogs;
+  final bool isCompiledHardcoded;
+  const DevBuilderScreen({
+    super.key,
+    required this.initialLogs,
+    required this.isCompiledHardcoded,
+  });
+
+  @override
+  State<DevBuilderScreen> createState() => _DevBuilderScreenState();
+}
+
+class _DevBuilderScreenState extends State<DevBuilderScreen> {
+  final _folderNameCtrl = TextEditingController(text: 'FiWi-Jamaica-Pro');
+  DateTime? _selectedExpiryDate = DateTime.now().add(const Duration(days: 30));
+  bool _autoStart = true;
+  bool _debugLogMode = false; // False = INFO only, True = Full DEBUG
+  final List<ServerProfile> _profiles = [];
+  late List<String> _logs;
+
+  @override
+  void initState() {
+    super.initState();
+    _logs = List<String>.from(widget.initialLogs);
+  }
+
+  Future<void> _refreshDevLogs() async {
+    try {
+      final res = await http
+          .get(Uri.parse(routerUrl('/api/status')))
+          .timeout(const Duration(seconds: 2));
+      if (res.statusCode == 200 && mounted) {
+        final data = jsonDecode(res.body);
+        setState(() {
+          _logs = List<String>.from(data['logs'] ?? []);
+        });
+      }
+    } catch (_) {}
+  }
+
+  List<String> get _filteredLogs {
+    if (_debugLogMode) return _logs;
+    return _logs.where((line) {
+      final lower = line.toLowerCase();
+      return lower.contains('connected') ||
+          lower.contains('started') ||
+          lower.contains('stopped') ||
+          lower.contains('loaded') ||
+          lower.contains('error') ||
+          lower.contains('expired') ||
+          lower.contains('rotating');
+    }).toList();
+  }
+
+  Future<void> _pickExpiryDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedExpiryDate ?? now.add(const Duration(days: 30)),
+      firstDate: now,
+      lastDate: DateTime(now.year + 5),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedExpiryDate =
+            DateTime(picked.year, picked.month, picked.day, 23, 59, 59);
+      });
+    }
+  }
+
+  Future<void> _loadExistingFolderIntoBuilder() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.any);
+    if (result == null || result.files.single.path == null) return;
+
+    try {
+      final file = File(result.files.single.path!);
+      final content = await file.readAsString();
+      final decoded = await FolderCrypto.decryptFolder(content);
+
+      setState(() {
+        _folderNameCtrl.text = decoded.folderName;
+        _autoStart = decoded.autoStart;
+        _selectedExpiryDate = decoded.expiresAt == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(decoded.expiresAt * 1000);
+        _profiles
+          ..clear()
+          ..addAll(decoded.profiles);
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Loaded "${decoded.folderName}" (${decoded.profiles.length} nodes)',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to decrypt .folder file')),
+        );
+      }
+    }
+  }
+
+  void _addOrEditProfile([int? editIndex]) {
+    final existing = editIndex != null ? _profiles[editIndex] : null;
+    final nameCtrl =
+        TextEditingController(text: existing?.name ?? 'Node ${_profiles.length + 1}');
+    final proxyHostCtrl = TextEditingController(text: existing?.proxyHost ?? '');
+    final proxyPortCtrl =
+        TextEditingController(text: (existing?.proxyPort ?? 80).toString());
+    final sniCtrl = TextEditingController(text: existing?.sni ?? '');
+    final payloadCtrl = TextEditingController(
+      text: existing?.payload ??
+          'GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]',
+    );
+    final sshHostCtrl = TextEditingController(text: existing?.sshHost ?? '');
+    final sshPortCtrl =
+        TextEditingController(text: (existing?.sshPort ?? 22).toString());
+    final sshUserCtrl = TextEditingController(text: existing?.sshUser ?? '');
+    final sshPassCtrl = TextEditingController(text: existing?.sshPass ?? '');
+    bool useTls = existing?.useTls ?? false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF121A24),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            left: 16,
+            right: 16,
+            top: 16,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  editIndex == null ? 'Add Server Config' : 'Edit Server Config',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Node Label'),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: proxyHostCtrl,
+                        decoration:
+                            const InputDecoration(labelText: 'WS/CDN Proxy Host'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: proxyPortCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Port'),
+                      ),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  title: const Text('Enable SSL/TLS Wrapper'),
+                  value: useTls,
+                  onChanged: (v) => setModalState(() => useTls = v),
+                ),
+                if (useTls)
+                  TextField(
+                    controller: sniCtrl,
+                    decoration: const InputDecoration(labelText: 'SNI Host'),
+                  ),
+                TextField(
+                  controller: payloadCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Custom HTTP Payload'),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: sshHostCtrl,
+                        decoration: const InputDecoration(labelText: 'SSH Host'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: sshPortCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'SSH Port'),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: sshUserCtrl,
+                        decoration: const InputDecoration(labelText: 'SSH User'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: sshPassCtrl,
+                        decoration: const InputDecoration(labelText: 'SSH Password'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF00E5A8),
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  onPressed: () {
+                    final profile = ServerProfile(
+                      name: nameCtrl.text.trim(),
+                      proxyHost: proxyHostCtrl.text.trim(),
+                      proxyPort: int.tryParse(proxyPortCtrl.text.trim()) ?? 80,
+                      useTls: useTls,
+                      sni: sniCtrl.text.trim(),
+                      payload: payloadCtrl.text,
+                      sshHost: sshHostCtrl.text.trim(),
+                      sshPort: int.tryParse(sshPortCtrl.text.trim()) ?? 22,
+                      sshUser: sshUserCtrl.text.trim(),
+                      sshPass: sshPassCtrl.text.trim(),
+                    );
+                    setState(() {
+                      if (editIndex == null) {
+                        _profiles.add(profile);
+                      } else {
+                        _profiles[editIndex] = profile;
+                      }
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Save Config to Folder'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _buildEncryptedString() async {
+    if (_profiles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add or load at least one server config first.')),
+      );
+      return null;
+    }
+    final expiresAt = _selectedExpiryDate == null
+        ? 0
+        : _selectedExpiryDate!.millisecondsSinceEpoch ~/ 1000;
+
+    return FolderCrypto.encryptFolder(
+      folderName: _folderNameCtrl.text.trim().isEmpty
+          ? 'FiWi-Folder'
+          : _folderNameCtrl.text.trim(),
+      expiresAt: expiresAt,
+      autoStart: _autoStart,
+      profiles: _profiles,
+    );
+  }
+
+  Future<void> _pushDirectToRouter() async {
+    final encrypted = await _buildEncryptedString();
+    if (encrypted == null) return;
+    try {
+      final res =
+          await http.post(Uri.parse(routerUrl('/api/upload')), body: encrypted);
+      if (res.statusCode == 200 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pushed to router & locked! Exiting Dev Area...')),
+        );
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Push failed: $e')));
+      }
+    }
+  }
+
+  Future<void> _exportAndShareFile() async {
+    final encrypted = await _buildEncryptedString();
+    if (encrypted == null) return;
+    final dir = await getTemporaryDirectory();
+    final safeName =
+        _folderNameCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final file =
+        File('${dir.path}/${safeName.isEmpty ? "fiwi_bundle" : safeName}.folder');
+    await file.writeAsString(encrypted);
+    await Share.shareXFiles([XFile(file.path)], text: 'FiWi Wi-Fi Locked Bundle');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final expiryText = _selectedExpiryDate == null
+        ? 'Never Expires'
+        : '${_selectedExpiryDate!.year}-${_selectedExpiryDate!.month.toString().padLeft(2, '0')}-${_selectedExpiryDate!.day.toString().padLeft(2, '0')}';
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('FiWi Dev Studio'),
+          actions: [
+            if (widget.isCompiledHardcoded)
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Chip(
+                  label: Text('APK Locked', style: TextStyle(fontSize: 11)),
+                  avatar: Icon(Icons.verified_user, size: 14, color: Color(0xFF00E5A8)),
+                ),
+              ),
+            IconButton(
+              icon: const Icon(Icons.folder_open),
+              tooltip: 'Load .folder to Edit',
+              onPressed: _loadExistingFolderIntoBuilder,
+            ),
+          ],
+          bottom: const TabBar(
+            indicatorColor: Color(0xFF00E5A8),
+            tabs: [
+              Tab(icon: Icon(Icons.build_circle_outlined), text: '.folder Generator'),
+              Tab(icon: Icon(Icons.terminal), text: 'Diagnostics Logs'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            // TAB 1: .folder Generator & Editor
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _folderNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Bundle Name (Visible to Client)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.calendar_month),
+                          label: Text('Expiry: $expiryText'),
+                          onPressed: _pickExpiryDate,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Set Unlimited Expiry',
+                        icon: const Icon(Icons.all_inclusive),
+                        onPressed: () => setState(() => _selectedExpiryDate = null),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-Start Tunnel on Router Boot'),
+                    value: _autoStart,
+                    onChanged: (v) => setState(() => _autoStart = v),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Config'),
+                          onPressed: () => _addOrEditProfile(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.upload_file),
+                          label: const Text('Load .folder'),
+                          onPressed: _loadExistingFolderIntoBuilder,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: _profiles.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No server configs in bundle.\nAdd a config or load an existing .folder file.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: _profiles.length,
+                            itemBuilder: (_, i) {
+                              final p = _profiles[i];
+                              return Card(
+                                child: ListTile(
+                                  title: Text(p.name),
+                                  subtitle:
+                                      Text('${p.proxyHost}:${p.proxyPort} → ${p.sshHost}'),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.delete, color: Colors.redAccent),
+                                    onPressed: () => setState(() => _profiles.removeAt(i)),
+                                  ),
+                                  onTap: () => _addOrEditProfile(i),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF00E5A8),
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          icon: const Icon(Icons.send),
+                          label: const Text(
+                            'Push & Lock',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          onPressed: _pushDirectToRouter,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          icon: const Icon(Icons.share),
+                          label: const Text('Export .folder'),
+                          onPressed: _exportAndShareFile,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            // TAB 2: Dev Diagnostics Logs (INFO vs DEBUG)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('INFO')),
+                          ButtonSegment(value: true, label: Text('DEBUG (101/Raw)')),
+                        ],
+                        selected: {_debugLogMode},
+                        onSelectionChanged: (s) =>
+                            setState(() => _debugLogMode = s.first),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.refresh),
+                        onPressed: _refreshDevLogs,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: ListView.builder(
+                        itemCount: _filteredLogs.length,
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            _filteredLogs[i],
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              color: _debugLogMode
+                                  ? Colors.amberAccent
+                                  : const Color(0xFF00E5A8),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
