@@ -26,31 +26,7 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
-
-                              cat >> android/build.gradle.kts << 'GRADLE_EOF'
-
-          // Force compileSdk 36 on every subproject after their own build scripts run.
-          // Uses Groovy property-setting (not reflection) so it works on AGP 8.x's
-          // Kotlin-DSL-wrapped CommonExtension object.
-          gradle.projectsEvaluated {
-              rootProject.allprojects.forEach { proj ->
-                  val androidExt = proj.extensions.findByName("android") ?: return@forEach
-                  try {
-                      androidExt.withGroovyBuilder {
-                          setProperty("compileSdk", 36)
-                      }
-                  } catch (_: Throwable) {
-                      // Fallback for AGP versions where compileSdk isn't directly settable
-                      try {
-                          androidExt.withGroovyBuilder {
-                              setProperty("compileSdkVersion", 36)
-                          }
-                      } catch (_: Throwable) {}
-                  }
-              }
-          }
-          GRADLE_EOF
-          
+                   
           echo "----- $MANIFEST -----"
           cat "$MANIFEST"
           echo "----- android/build.gradle.kts (tail) -----"
