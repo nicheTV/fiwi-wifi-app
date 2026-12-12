@@ -1337,18 +1337,29 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
     }
   }
 
-  Future<void> _exportAndShareFile() async {
-    final encrypted = await _buildEncryptedString();
-    if (encrypted == null) return;
-    final dir = await getTemporaryDirectory();
-    final safeName =
-        _folderNameCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final file =
-        File('${dir.path}/${safeName.isEmpty ? "fiwi_bundle" : safeName}.folder');
-    await file.writeAsString(encrypted);
-    await Share.shareXFiles([XFile(file.path)], text: 'FiWi Wi-Fi Locked Bundle');
-  }
+  // In _DevBuilderScreenState, inside _exportAndShareFile() method:
 
+Future<void> _exportAndShareFile() async {
+  final encrypted = await _buildEncryptedString();
+  if (encrypted == null) return;
+  final dir = await getTemporaryDirectory();
+  final safeName =
+      _folderNameCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  final file =
+      File('${dir.path}/${safeName.isEmpty ? "fiwi_bundle" : safeName}.folder');
+  await file.writeAsString(encrypted);
+
+  // --- REPLACE THE OLD SHARE CODE BELOW ---
+  // Old code:
+  // await Share.shareXFiles([XFile(file.path)], text: 'FiWi Wi-Fi Locked Bundle');
+
+  // New code for share_plus v13+:
+  final params = ShareParams(
+    files: [XFile(file.path)],
+    text: 'FiWi Wi-Fi Locked Bundle',
+  );
+  await SharePlus.instance.share(params);
+}
   @override
   Widget build(BuildContext context) {
     final expiryText = _selectedExpiryDate == null
