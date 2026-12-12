@@ -20,15 +20,35 @@ jobs:
           channel: 'stable'
           cache: true              # ← was missing; saves ~2 min/build
 
-      - name: Initialize Android Wrapper & Cleartext HTTP
+            - name: Initialize Android Wrapper & Cleartext HTTP
         run: |
           flutter create --platforms=android --org com.fiwi.wifi .
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
+
+          # --- Force compileSdk 36 on every plugin (fixes file_picker 8.0.7 vs. flutter_plugin_android_lifecycle) ---
+          cat >> android/build.gradle.kts << 'GRADLE_EOF'
+
+          subprojects {
+              afterEvaluate {
+                  extensions.findByName("android")?.let { ext ->
+                      for (methodName in listOf("setCompileSdk", "compileSdkVersion", "setCompileSdkVersion")) {
+                          try {
+                              ext.javaClass.getMethod(methodName, Int::class.javaPrimitiveType).invoke(ext, 36)
+                              break
+                          } catch (_: Exception) {}
+                      }
+                  }
+              }
+          }
+          GRADLE_EOF
+
           echo "----- $MANIFEST -----"
           cat "$MANIFEST"
-          echo "----------------------"
+          echo "----- android/build.gradle.kts (tail) -----"
+          tail -20 android/build.gradle.kts
+          echo "-------------------------------------------"
 
       - name: Build Hardcoded-PIN Release APK
         env:
