@@ -18,16 +18,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          cache: true              # ← was missing; saves ~2 min/build
+          cache: true
 
-            - name: Initialize Android Wrapper & Cleartext HTTP
+      - name: Initialize Android Wrapper & Cleartext HTTP
         run: |
           flutter create --platforms=android --org com.fiwi.wifi .
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
 
-          # --- Force compileSdk 36 on every plugin (fixes file_picker 8.0.7 vs. flutter_plugin_android_lifecycle) ---
           cat >> android/build.gradle.kts << 'GRADLE_EOF'
 
           subprojects {
