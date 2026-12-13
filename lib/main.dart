@@ -914,7 +914,6 @@ class DevBuilderScreen extends StatefulWidget {
 class _DevBuilderScreenState extends State<DevBuilderScreen> {
   final _folderNameCtrl = TextEditingController(text: 'FiWi-Jamaica-Pro');
   DateTime? _selectedExpiryDate = DateTime.now().add(const Duration(days: 30));
-  bool _autoStart = true;
   bool _debugLogMode = false; // False = INFO only, True = Full DEBUG
   final List<ServerProfile> _profiles = [];
   late List<String> _logs;
@@ -990,7 +989,6 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
             : DateTime.fromMillisecondsSinceEpoch(
                 decoded.expiresAt * 1000,
               );
-        _autoStart = decoded.autoStart;
         _profiles
           ..clear()
           ..addAll(decoded.profiles);
@@ -1007,6 +1005,101 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
     }
   }
 
+
+  Future<void> _pasteConfigTemplate() async {
+    final controller = TextEditingController(
+      text: '{\\n  "name": "Server 01",\\n  "proxy_host": "proxy.example.com",\\n  "proxy_port": 80,\\n  "payload": "YOUR_HTTP_PAYLOAD",\\n  "ssh_host": "ssh.example.com",\\n  "ssh_port": 22,\\n  "ssh_user": "YOUR_USERNAME",\\n  "ssh_pass": "YOUR_PASSWORD"\\n}',
+    );
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF121A24),
+        title: const Text('Paste Config Template'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Paste one profile object or a JSON array of profiles. All entries are checked before anything is added.',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: controller,
+                  minLines: 8,
+                  maxLines: 14,
+                  keyboardType: TextInputType.multiline,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'Paste profile JSON here',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('Import Profiles')),
+        ],
+      ),
+    );
+    if (raw == null || raw.trim().isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      final entries = decoded is List ? decoded : [decoded];
+      if (entries.isEmpty) throw const FormatException('No profiles supplied.');
+      final imported = <ServerProfile>[];
+      for (final entry in entries) {
+        if (entry is! Map) throw const FormatException('Each profile must be a JSON object.');
+        final map = Map<String, dynamic>.from(entry);
+        String requiredText(String key) {
+          final value = map[key];
+          if (value == null || value.toString().trim().isEmpty) {
+            throw FormatException('Missing required field: $key');
+          }
+          return value.toString();
+        }
+        int port(String key, int fallback) {
+          final value = map[key];
+          final parsed = value == null ? fallback : int.tryParse(value.toString());
+          if (parsed == null || parsed < 1 || parsed > 65535) {
+            throw FormatException('Invalid port: $key (use 1–65535).');
+          }
+          return parsed;
+        }
+        imported.add(ServerProfile(
+          name: (map['name']?.toString().trim().isNotEmpty ?? false)
+              ? map['name'].toString().trim()
+              : 'Node ${_profiles.length + imported.length + 1}',
+          proxyHost: requiredText('proxy_host').trim(),
+          proxyPort: port('proxy_port', 80),
+          useTls: map['use_tls'] == true,
+          sni: map['sni']?.toString() ?? '',
+          payload: requiredText('payload'),
+          sshHost: requiredText('ssh_host').trim(),
+          sshPort: port('ssh_port', 22),
+          sshUser: requiredText('ssh_user').trim(),
+          sshPass: requiredText('ssh_pass'),
+        ));
+      }
+      if (!mounted) return;
+      setState(() => _profiles.addAll(imported));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${imported.length} profile(s) imported.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final message = e is FormatException ? e.message : 'Check the JSON structure and required profile fields.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Import failed: $message')),
+      );
+    }
+  }
+
   void _addOrEditProfile([int? editIndex]) {
     final existing = editIndex != null ? _profiles[editIndex] : null;
     final nameCtrl =
@@ -1014,7 +1107,6 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
     final proxyHostCtrl = TextEditingController(text: existing?.proxyHost ?? '');
     final proxyPortCtrl =
         TextEditingController(text: (existing?.proxyPort ?? 80).toString());
-    final sniCtrl = TextEditingController(text: existing?.sni ?? '');
     final payloadCtrl = TextEditingController(
       text: existing?.payload ??
           'GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]',
@@ -1024,7 +1116,6 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
         TextEditingController(text: (existing?.sshPort ?? 22).toString());
     final sshUserCtrl = TextEditingController(text: existing?.sshUser ?? '');
     final sshPassCtrl = TextEditingController(text: existing?.sshPass ?? '');
-    bool useTls = existing?.useTls ?? false;
 
     showModalBottomSheet(
       context: context,
@@ -1070,16 +1161,6 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
                     ),
                   ],
                 ),
-                SwitchListTile(
-                  title: const Text('Enable SSL/TLS Wrapper'),
-                  value: useTls,
-                  onChanged: (v) => setModalState(() => useTls = v),
-                ),
-                if (useTls)
-                  TextField(
-                    controller: sniCtrl,
-                    decoration: const InputDecoration(labelText: 'SNI Host'),
-                  ),
                 TextField(
                   controller: payloadCtrl,
                   maxLines: 3,
@@ -1133,8 +1214,8 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
                       name: nameCtrl.text.trim(),
                       proxyHost: proxyHostCtrl.text.trim(),
                       proxyPort: int.tryParse(proxyPortCtrl.text.trim()) ?? 80,
-                      useTls: useTls,
-                      sni: sniCtrl.text.trim(),
+                      useTls: existing?.useTls ?? false,
+                      sni: existing?.sni ?? '',
                       payload: payloadCtrl.text,
                       sshHost: sshHostCtrl.text.trim(),
                       sshPort: int.tryParse(sshPortCtrl.text.trim()) ?? 22,
@@ -1176,7 +1257,7 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
           ? 'FiWi-Folder'
           : _folderNameCtrl.text.trim(),
       expiresAt: expiresAt,
-      autoStart: _autoStart,
+      autoStart: true,
       profiles: _profiles,
     );
   }
@@ -1289,12 +1370,6 @@ Future<void> _exportAndShareFile() async {
                       ),
                     ],
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Auto-Start Tunnel on Router Boot'),
-                    value: _autoStart,
-                    onChanged: (v) => setState(() => _autoStart = v),
-                  ),
                   Row(
                     children: [
                       Expanded(
@@ -1307,12 +1382,21 @@ Future<void> _exportAndShareFile() async {
                       const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton.icon(
-                          icon: const Icon(Icons.upload_file),
-                          label: const Text('Load .folder'),
-                          onPressed: _loadExistingFolderIntoBuilder,
+                          icon: const Icon(Icons.code),
+                          label: const Text('Paste JSON'),
+                          onPressed: _pasteConfigTemplate,
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('Import local .folder'),
+                      onPressed: _loadExistingFolderIntoBuilder,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Expanded(
