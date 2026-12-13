@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'router_3d_model.dart';
 
 // Must match folderKey in OpenWrt Go daemon (32 bytes)
 const String sharedAesKey = 'MyVpnSecretKey2026JamaicaOpenWrt';
@@ -883,7 +884,9 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 20),
+                    const Router3DModel(),
+                    const SizedBox(height: 20),
                     Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
