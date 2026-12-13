@@ -51,6 +51,7 @@ class ServerProfile {
   String name;
   String proxyHost;
   int proxyPort;
+  String connectionMethod;
   bool useTls;
   String sni;
   String payload;
@@ -63,6 +64,7 @@ class ServerProfile {
     required this.name,
     required this.proxyHost,
     required this.proxyPort,
+    this.connectionMethod = 'http_upgrade',
     this.useTls = false,
     this.sni = '',
     required this.payload,
@@ -72,23 +74,30 @@ class ServerProfile {
     required this.sshPass,
   });
 
-  factory ServerProfile.fromJson(Map<String, dynamic> json) => ServerProfile(
-        name: json['name'] ?? 'Node',
-        proxyHost: json['proxy_host'] ?? '',
-        proxyPort: json['proxy_port'] ?? 80,
-        useTls: json['use_tls'] ?? false,
-        sni: json['sni'] ?? '',
-        payload: json['payload'] ?? '',
-        sshHost: json['ssh_host'] ?? '',
-        sshPort: json['ssh_port'] ?? 22,
-        sshUser: json['ssh_user'] ?? '',
-        sshPass: json['ssh_pass'] ?? '',
-      );
+  factory ServerProfile.fromJson(Map<String, dynamic> json) {
+    final legacyUseTls = json['use_tls'] == true;
+    final method = json['connection_method']?.toString() ??
+        (legacyUseTls ? 'tls_http_upgrade' : 'http_upgrade');
+    return ServerProfile(
+      name: json['name'] ?? 'Node',
+      proxyHost: json['proxy_host'] ?? '',
+      proxyPort: json['proxy_port'] ?? 80,
+      connectionMethod: method,
+      useTls: method != 'http_upgrade',
+      sni: json['sni'] ?? '',
+      payload: json['payload'] ?? '',
+      sshHost: json['ssh_host'] ?? '',
+      sshPort: json['ssh_port'] ?? 22,
+      sshUser: json['ssh_user'] ?? '',
+      sshPass: json['ssh_pass'] ?? '',
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'name': name,
         'proxy_host': proxyHost,
         'proxy_port': proxyPort,
+        'connection_method': connectionMethod,
         'use_tls': useTls,
         'sni': sni,
         'payload': payload,
@@ -1071,15 +1080,25 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
           }
           return parsed;
         }
+        final method = map['connection_method']?.toString() ??
+            (map['use_tls'] == true ? 'tls_http_upgrade' : 'http_upgrade');
+        const supportedMethods = {'http_upgrade', 'tls_http_upgrade', 'tls_direct'};
+        if (!supportedMethods.contains(method)) {
+          throw FormatException('Unsupported connection_method: $method');
+        }
+        final payload = method == 'tls_direct'
+            ? (map['payload']?.toString() ?? '')
+            : requiredText('payload');
         imported.add(ServerProfile(
           name: (map['name']?.toString().trim().isNotEmpty ?? false)
               ? map['name'].toString().trim()
               : 'Node ${_profiles.length + imported.length + 1}',
           proxyHost: requiredText('proxy_host').trim(),
           proxyPort: port('proxy_port', 80),
-          useTls: map['use_tls'] == true,
+          connectionMethod: method,
+          useTls: method != 'http_upgrade',
           sni: map['sni']?.toString() ?? '',
-          payload: requiredText('payload'),
+          payload: payload,
           sshHost: requiredText('ssh_host').trim(),
           sshPort: port('ssh_port', 22),
           sshUser: requiredText('ssh_user').trim(),
@@ -1116,6 +1135,9 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
         TextEditingController(text: (existing?.sshPort ?? 22).toString());
     final sshUserCtrl = TextEditingController(text: existing?.sshUser ?? '');
     final sshPassCtrl = TextEditingController(text: existing?.sshPass ?? '');
+    final sniCtrl = TextEditingController(text: existing?.sni ?? '');
+    String selectedMethod = existing?.connectionMethod ??
+        ((existing?.useTls ?? false) ? 'tls_http_upgrade' : 'http_upgrade');
 
     showModalBottomSheet(
       context: context,
@@ -1161,11 +1183,43 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
                     ),
                   ],
                 ),
-                TextField(
-                  controller: payloadCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Custom HTTP Payload'),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: selectedMethod,
+                  decoration: const InputDecoration(labelText: 'Connection Method'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'http_upgrade',
+                      child: Text('HTTP Payload → 101 Upgrade → SSH'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'tls_http_upgrade',
+                      child: Text('TLS/SNI → HTTP Upgrade → SSH'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'tls_direct',
+                      child: Text('TLS/SNI → Direct SSH'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setModalState(() => selectedMethod = value);
+                    }
+                  },
                 ),
+                if (selectedMethod != 'http_upgrade')
+                  TextField(
+                    controller: sniCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'TLS SNI (blank uses proxy host)',
+                    ),
+                  ),
+                if (selectedMethod != 'tls_direct')
+                  TextField(
+                    controller: payloadCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Custom HTTP Payload'),
+                  ),
                 Row(
                   children: [
                     Expanded(
@@ -1210,13 +1264,20 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
                     minimumSize: const Size.fromHeight(44),
                   ),
                   onPressed: () {
+                    if (selectedMethod != 'tls_direct' && payloadCtrl.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Enter the HTTP payload for this method.')),
+                      );
+                      return;
+                    }
                     final profile = ServerProfile(
                       name: nameCtrl.text.trim(),
                       proxyHost: proxyHostCtrl.text.trim(),
                       proxyPort: int.tryParse(proxyPortCtrl.text.trim()) ?? 80,
-                      useTls: existing?.useTls ?? false,
-                      sni: existing?.sni ?? '',
-                      payload: payloadCtrl.text,
+                      connectionMethod: selectedMethod,
+                      useTls: selectedMethod != 'http_upgrade',
+                      sni: sniCtrl.text.trim(),
+                      payload: selectedMethod == 'tls_direct' ? '' : payloadCtrl.text,
                       sshHost: sshHostCtrl.text.trim(),
                       sshPort: int.tryParse(sshPortCtrl.text.trim()) ?? 22,
                       sshUser: sshUserCtrl.text.trim(),
