@@ -1017,7 +1017,17 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
 
   Future<void> _pasteConfigTemplate() async {
     final controller = TextEditingController(
-      text: '{\\n  "name": "Server 01",\\n  "proxy_host": "proxy.example.com",\\n  "proxy_port": 80,\\n  "payload": "YOUR_HTTP_PAYLOAD",\\n  "ssh_host": "ssh.example.com",\\n  "ssh_port": 22,\\n  "ssh_user": "YOUR_USERNAME",\\n  "ssh_pass": "YOUR_PASSWORD"\\n}',
+      text: '''{
+  "name": "Server 01",
+  "connection_method": "http_upgrade",
+  "proxy_host": "proxy.example.com",
+  "proxy_port": 80,
+  "payload": "YOUR_HTTP_PAYLOAD",
+  "ssh_host": "ssh.example.com",
+  "ssh_port": 22,
+  "ssh_user": "YOUR_USERNAME",
+  "ssh_pass": "YOUR_PASSWORD"
+}''',
     );
     final raw = await showDialog<String>(
       context: context,
