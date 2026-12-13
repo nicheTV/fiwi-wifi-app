@@ -1,0 +1,276 @@
+# FiWi Flutter Companion App — Project Handoff
+
+**Last consolidated:** 2026-12-13  
+**Repository:** `nicheTV/fiwi-wifi-app`  
+**Branch:** `main`  
+**Primary source:** `lib/main.dart`  
+**Purpose:** Preserve app direction, implemented behavior, design decisions, daemon contract, and pending work across chat handoffs.
+
+> This document separates current source behavior from approved design direction and future work. Do not assume a proposed feature is already implemented.
+
+## 1. Product role and experience
+
+FiWi is a cellular-backed Wi-Fi gateway product. The phone app is a companion interface for the GL.iNet gateway; it is **not** the phone's VPN client and does not run the SSH/tun2socks engine.
+
+Product phrase: **“Customers use FiWi. You manage FiWi.”**
+
+The customer experience should feel simple, polished and plug-and-play. Technical configuration and diagnostics belong in the protected owner-only Dev Area.
+
+The user wants continuity with the existing app structure and working functionality. Do not disrupt the existing loader, encrypted `.folder` compatibility, or current dashboard without a specific reason.
+
+## 2. Repository and current implementation
+
+- Repository: `nicheTV/fiwi-wifi-app`.
+- Main Flutter file: `lib/main.dart`.
+- README currently contains only a short project description.
+- Current source was inspected at commit `715fbfdd32f4b843a83f6affdf259ac6f0657bca` during this handoff.
+- Earlier app commits recorded in project history include `b4dae16` (encrypted-folder loader repair) and `aa3826a` (simplified customer dashboard); later connection-method schema work was also committed. The current inspected main.dart includes that schema.
+- GitHub Actions app build was still running at one earlier checkpoint; do not report success without checking the latest workflow run.
+
+The app currently uses Flutter packages including cryptography, file_picker, http, path_provider, share_plus and shared_preferences.
+
+## 3. Customer dashboard — product requirements
+
+Customer-facing content:
+- Present the network/product as **FiWi Cellular**.
+- Show a clear connection state and cellular signal visualization.
+- Keep the ordinary experience automatic and uncluttered.
+- User has now explicitly requested actual dBm and richer graphical LTE signal indicators when real readings are available.
+- Hide SIM identity, actual carrier identity, server names/numbers/addresses, SSH/CDN/proxy/payload/tunnel terminology, and technical internals.
+- No customer Start/Stop controls.
+- No customer manual node rotation/switch-node controls.
+- No raw technical logs or internal server configuration.
+- Do not present fake radio signal values as real measurements.
+
+The app currently polls `GET http://192.168.8.1:8080/api/status` every three seconds while in the foreground, and stops polling when backgrounded. It fetches again on resume.
+
+Current UI uses a dark background with emerald/teal accent (`#00E5A8`), cards and signal bars. It displays the FiWi connection state and a FiWi Cellular card.
+
+Current app source has default fallbacks:
+- `signal_bars` default 3
+- `signal_dbm` default -88
+- `network_type` default LTE
+- `carrier` default Fiwi Signal
+
+**Important UI/data issue:** these defaults can make unavailable telemetry appear like a healthy real signal. Change the data model/UI in a coordinated future update so missing/unsupported radio metrics are explicitly unavailable, rather than inventing 3 bars or -88 dBm. This is particularly important with the current TCL RNDIS modem.
+
+## 4. New visual design decisions (approved direction)
+
+### 4.1 Interactive 3D GL.iNet Creta AR750 model
+
+The user likes the graphical LTE/signal-bar UI examples and wants a high-quality 3D model of the GL.iNet Creta AR750 placed in the top-right area of the main customer UI.
+
+Requirements:
+- Accurate GL-AR750 Creta appearance.
+- FiWi app logo/branding applied to the router casing.
+- Compact enough to fit in the upper-right without competing with primary connection status.
+- Users can drag with a finger to rotate/spin the model in place (horizontal and vertical interaction where practical).
+- Optional subtle idle animation.
+- Optional tap interaction to reveal a small device information panel.
+- Must be a real interactive 3D asset/rendering, not merely a static generated image.
+- Optimize asset size, GPU cost, memory and Android performance. Prefer a lightweight implementation and avoid slowing the dashboard.
+
+This is a planned UI feature, not yet implemented. A static image may be used only as a temporary visual placeholder, not as a substitute for the requested touch-controlled model.
+
+### 4.2 Animated splash screen
+
+Current splash screen:
+- `AnimatedSplashScreen` uses a 1600 ms AnimationController for fade and scale.
+- Timer transitions to dashboard after 2400 ms.
+- Center icon is `wifi_tethering_rounded`, with FiWi Wi-Fi branding and “For Us Many Ones”.
+- Dark background with emerald radial gradient.
+
+User wants the splash to remain visible slightly longer and include a more distinctive full-screen ripple animation:
+- Start with a central pulse, like a pebble dropping into water.
+- Concentric Wi-Fi/ripple rings expand outward from the center.
+- Ripple effect should travel across the whole screen, not remain confined to a small icon.
+- Premium, smooth motion with subtle light/depth.
+- Logo/branding remains clear and central.
+- Target roughly 2–3 seconds of animation, with transition timing coordinated to app initialization. Do not add a long artificial delay if startup is already ready.
+- Respect reduced-motion/accessibility preferences where practical.
+
+This is a design decision for future implementation; current splash does not yet include the full-screen expanding ripple.
+
+### 4.3 Overall visual language
+
+- Existing app uses deep near-black/navy surfaces and emerald/teal accent.
+- Keep the UI premium, modern and legible.
+- Signal bars should have a polished graphical appearance.
+- Use subtle motion rather than distracting constant animation.
+- Keep ordinary customer dashboard uncluttered.
+
+## 5. Activity Log and technical Dev Area logs
+
+User explicitly wants logs to enrich the customer experience, but separated by audience:
+
+### Customer Activity Log
+Move friendly information/activity history out of the Dev Area and into the ordinary customer app experience.
+
+Examples of suitable customer events:
+- FiWi device connected.
+- Connection established.
+- Connection restored.
+- Connection checking.
+- Configuration updated.
+- Service temporarily unavailable.
+
+These should be sanitized and understandable. Never expose proxy/server addresses, SSH details, credentials, payloads, CDN names, internal tunnel names, raw error strings or other implementation details.
+
+### Dev Area technical log
+Keep the technical debug log in the protected Dev Area, with the detail needed for troubleshooting.
+
+### Clear Logs
+Add a clearly visible **Clear Logs** action in the appropriate log views. User asked for an explicit button.
+
+The user has accepted the daemon's existing log memory behavior: it stores at most 100 entries and drops the oldest when full. No 24-hour retention update is wanted or necessary for this bounded in-memory daemon log.
+
+Current source state:
+- Dashboard receives raw daemon `logs` from `/api/status` into `_rawLogs`.
+- `_rawLogs` is passed to `DevBuilderScreen(initialLogs: _rawLogs)`.
+- There is not yet a confirmed customer Activity Log implementation in the inspected source.
+- The daemon API currently has no clear-logs endpoint.
+- If Clear Logs is to clear the daemon's underlying history, coordinate a minimal daemon endpoint and app action. Do not implement a separate unbounded persistent log store.
+- Do not add 24-hour retention or other log lifecycle machinery.
+
+## 6. Protected Dev Area
+
+- Owner-only area within the same app.
+- Entry is hidden behind five taps on the FiWi dashboard heading.
+- Access protected by Dev PIN.
+- PIN can be compiled into APK using GitHub Actions secret `DEV_PIN`; otherwise first-run setup stores a PIN using SharedPreferences.
+- Dev Area is for owner troubleshooting, technical logs, configuration folder building/editing and delivery.
+- Keep it separate from the simple customer UI.
+- Preserve existing profile editor and local encrypted folder import/export/share workflow.
+- User wants inspect/confirm before editing (“chat mode”) and wants minimal changes that do not disrupt current layout or site/app structure.
+
+Security note: a locally stored PIN or compile-time PIN is a practical UI gate, not a hardened authentication boundary. Do not represent it as strong device security. Avoid overengineering; retain practical security expectations.
+
+## 7. Encrypted .folder format and profile schema
+
+The Flutter app encrypts/decrypts the same AES-GCM folder format as the Go daemon. This compatibility is critical.
+
+Folder structure:
+- `folder_name`
+- `expires_at`
+- `auto_start`
+- `profiles` array
+
+Profile fields:
+- `name`
+- `proxy_host`
+- `proxy_port`
+- `connection_method`
+- legacy `use_tls`
+- `sni`
+- `payload`
+- `ssh_host`
+- `ssh_port`
+- `ssh_user`
+- `ssh_pass`
+
+Connection method dropdown currently supports:
+- `http_upgrade`: “HTTP Payload → 101 Upgrade → SSH”
+- `tls_http_upgrade`: “TLS/SNI → HTTP Upgrade → SSH”
+- `tls_direct`: “TLS/SNI → Direct SSH”
+
+Backward compatibility:
+- If `connection_method` is absent, infer from legacy `use_tls`.
+- `use_tls=true` maps to `tls_http_upgrade`; otherwise `http_upgrade`.
+- `tls_direct` does not require an HTTP payload.
+- HTTP methods require a payload.
+- TLS SNI field is editable for TLS methods.
+- Current production/intended profile method remains `http_upgrade`, with ISP/CDN proxy first, configured payload, HTTP 101 upgrade, then SSH. No SNI for current profile set.
+
+Keep the existing AES-GCM package format and shared app/daemon compatibility. Do not change the key/format without a coordinated migration. Never put plaintext config credentials in public repositories.
+
+The app supports local `.folder` file selection/import and push to router `POST /api/upload`. Preserve offline/local file import/export/share as a fallback; do not remove it when adding future hosted distribution.
+
+## 8. Router API contract
+
+Default router:
+- Host: `192.168.8.1`
+- Port: `8080`
+- URL helper: `http://192.168.8.1:8080`
+
+Current calls:
+- `GET /api/status`: polls daemon state, logs and signal fields.
+- `POST /api/upload`: sends encrypted `.folder` text to gateway.
+- `GET /api/control?action=...`: current source has a helper for start/stop/rotate, but customer dashboard must not expose these technical controls. Dev Area may use owner-only controls where required.
+
+Current status response includes daemon state plus:
+- `signal_bars`
+- `signal_dbm`
+- `network_type`
+- `carrier`
+
+Future signal response should distinguish:
+- real QMI radio readings,
+- actual LinkZone management-API readings (if discovered),
+- connectivity-only quality indicator,
+- unavailable radio measurement.
+
+Do not use a connectivity score as if it were cellular RSRP/dBm.
+
+## 9. Remote configuration update direction — planned, not implemented
+
+Agreed broad direction:
+- One shared configuration collection for all clients; no device assignments.
+- Encrypted `.folder` package hosted in the GitHub repository.
+- App checks for an available package, downloads it, stages it, validates/decrypts it, and presents one clear customer action: **Apply FiWi Update**.
+- Phone then transfers the encrypted package to gateway; gateway replaces active folder and reconnects.
+- User's own app receives the same shared update.
+- No personal GitHub token embedded in APK.
+- Public repository can serve encrypted packages over HTTPS; private-repo authentication is a separate concern.
+- Preserve local/offline `.folder` import/export/share fallback.
+- No multiple encryption layers, per-device assignments, elaborate PKI, or unnecessarily complex updater.
+- Do not implement remote updater until connection schema, package workflow and deployment are settled.
+
+Gateway repository currently has `configs/README.md` and `configs/manifest.json`, but no production package was published at last recorded checkpoint (version 0 / not published / null package file).
+
+## 10. Current app implementation notes and known issues
+
+From inspected `lib/main.dart`:
+- `MaterialApp` theme is dark with teal seed color.
+- Splash uses fade/scale and 2400 ms transition timer.
+- Dashboard polls status every 3 seconds while foregrounded.
+- Router offline state is shown when HTTP request fails.
+- Secret five-tap gesture opens Dev PIN flow.
+- Folder picker reads selected file, decrypts it locally to validate, then posts encrypted content to router.
+- Customer dashboard has a FiWi Cellular card and simple 4-bar widget.
+- Raw logs are retained in `_rawLogs` and passed to Dev Area.
+- Current signal fallback values must be corrected when source-aware signal reporting is implemented.
+- Current customer dashboard source should be inspected further before moving widgets or changing layout; preserve existing behavior and IDs/structure as appropriate.
+
+## 11. Current gateway context relevant to app
+
+The AR750 runs Go daemon `nicheTV/fiwi-wifi-device`:
+- OpenWrt 24.10.5, GL-AR750 Creta, MIPS 24Kc soft-float.
+- Current upstream: TCL LINKZONE MW45AF-2ALDUS1-1 via USB RNDIS, interface `usb0`, gateway `192.168.1.1`.
+- LinkZone local HTTP UI is reachable at `http://192.168.1.1/`.
+- Its JavaScript exposes SDK calls including `SDK.Network.GetNetworkInfo()`, `SDK.System.GetSystemStatus()`, `SDK.SIM.GetSimStatus()`, and `SDK.Connection.GetConnectionState()`.
+- Need inspect its SDK implementation for actual LTE metrics; no signal API confirmed yet.
+- Current daemon QMI signal command expects `/dev/cdc-wdm0`, which the TCL RNDIS presentation does not expose.
+- Preserve QMI path for future direct USB QMI modem hardware.
+- The gateway's in-memory logs are capped at 100; user accepted that and declined 24-hour retention changes.
+
+## 12. Next work — in priority order
+
+1. Finish LinkZone SDK discovery on router side; identify local API calls and whether numerical LTE metrics are exposed. Do not issue modem configuration changes.
+2. Agree on a source-aware signal contract between daemon and app; remove fabricated default dBm/bars.
+3. Implement customer Activity Log using sanitized event mapping; retain technical log in Dev Area.
+4. Add Clear Logs action with a minimal gateway endpoint if it must clear daemon history; retain existing 100-entry cap and no 24-hour retention.
+5. Implement premium splash ripple animation across the whole screen.
+6. Add lightweight interactive 3D GL-AR750 model with FiWi logo at top-right; support finger drag rotation.
+7. Continue remote configuration updater only after package/deployment workflow is settled.
+8. Verify Android build after changes; never claim CI/build success without checking.
+
+## 13. Handoff rules
+
+- Preserve current app structure and encrypted folder compatibility.
+- Do not move technical diagnostics into the customer view.
+- Do not expose customer-facing server/proxy/SSH/payload details.
+- No customer Start/Stop or manual rotation.
+- Do not fake dBm or radio signal readings.
+- Keep changes incremental and inspect-first.
+- The app is the gateway companion, not the VPN engine.
+- The two repositories must remain compatible on `.folder` schema and API contract.
