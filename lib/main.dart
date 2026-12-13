@@ -231,7 +231,7 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _selectedTab == 0 ? Container(
+      body: Container(
         decoration: const BoxDecoration(
           gradient: RadialGradient(
             center: Alignment(0, -0.15),
@@ -448,7 +448,8 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
           _recordActivity('FiWi connection established');
         } else if (previousStatus == 'CONNECTED' && newStatus == 'EXPIRED') {
           _recordActivity('Service subscription has expired');
-        } else if (previousStatus == 'CONNECTED' && newStatus != 'CONNECTED') {          _recordActivity('Connection interrupted; FiWi is recovering');
+        } else if (previousStatus == 'CONNECTED' && newStatus != 'CONNECTED') {
+          _recordActivity('Connection interrupted; FiWi is recovering');
         }
         if (previousFolderName != 'None' &&
             _folderName != previousFolderName &&
@@ -720,11 +721,7 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0E1D22),
-            Color(0xFF0A0F14),
-            Color(0xFF090D12),
-          ],
+          colors: [Color(0xFF0E1D22), Color(0xFF0A0F14), Color(0xFF090D12)],
         ),
       ),
       child: SafeArea(
@@ -735,30 +732,13 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'FiWi Cellular',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
+                const Text('FiWi Cellular', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
                 const SizedBox(height: 4),
-                const Text(
-                  'Your mobile network connection',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF00E5A8),
-                  ),
-                ),
+                const Text('Your mobile network connection', style: TextStyle(fontSize: 13, color: Color(0xFF00E5A8))),
                 const SizedBox(height: 24),
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF121A24),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white10),
-                  ),
+                  decoration: BoxDecoration(color: const Color(0xFF121A24), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white10)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -766,115 +746,43 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                         children: [
                           Container(
                             padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00E5A8).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.cell_tower_rounded,
-                              color: Color(0xFF00E5A8),
-                              size: 25,
-                            ),
+                            decoration: BoxDecoration(color: const Color(0xFF00E5A8).withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+                            child: const Icon(Icons.cell_tower_rounded, color: Color(0xFF00E5A8), size: 25),
                           ),
                           const SizedBox(width: 12),
-                          const Expanded(
-                            child: Text(
-                              'Cellular connection',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
+                          const Expanded(child: Text('Cellular connection', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold))),
                           _buildSignalBarsWidget(),
                         ],
                       ),
                       const SizedBox(height: 20),
-                      Text(
-                        _signalQualityText(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Text(_signalQualityText(), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 8),
-                      _cellularDetailRow(
-                        'Network type',
-                        _networkType.isEmpty ? 'Not reported' : _networkType,
-                      ),
-                      if (_carrier.isNotEmpty)
-                        _cellularDetailRow('Carrier', _carrier),
-                      _cellularDetailRow(
-                        'Signal level',
-                        _signalDbm == null ? 'Unavailable' : '$_signalDbm dBm',
-                      ),
-                      _cellularDetailRow(
-                        'Gateway',
-                        _routerReachable ? 'Connected' : 'Unavailable',
-                      ),
+                      _cellularDetailRow('Network type', _networkType.isEmpty ? 'Not reported' : _networkType),
+                      if (_carrier.isNotEmpty) _cellularDetailRow('Carrier', _carrier),
+                      _cellularDetailRow('Signal level', _signalDbm == null ? 'Unavailable' : '$_signalDbm dBm'),
+                      _cellularDetailRow('Gateway', _routerReachable ? 'Connected' : 'Unavailable'),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF121A24),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFF00E5A8).withOpacity(0.22),
-                    ),
-                  ),
+                  decoration: BoxDecoration(color: const Color(0xFF121A24), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF00E5A8).withOpacity(0.22))),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          const Expanded(
-                            child: Text(
-                              'Advanced cellular controls',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
+                          const Expanded(child: Text('Advanced cellular controls', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))),
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00E5A8).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: const Color(0xFF00E5A8).withOpacity(0.35),
-                              ),
-                            ),
-                            child: const Text(
-                              'COMING SOON',
-                              style: TextStyle(
-                                color: Color(0xFF00E5A8),
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.7,
-                              ),
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(color: const Color(0xFF00E5A8).withOpacity(0.12), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF00E5A8).withOpacity(0.35))),
+                            child: const Text('COMING SOON', style: TextStyle(color: Color(0xFF00E5A8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.7)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const Text(
-                        'Modem controls are not available on the current non-QMI device. FiWi will introduce supported controls when compatible modem hardware is connected.',
-                        style: TextStyle(
-                          color: Colors.white60,
-                          fontSize: 13,
-                          height: 1.45,
-                        ),
-                      ),
+                      const Text('Modem controls are not available on the current non-QMI device. FiWi will introduce supported controls when compatible modem hardware is connected.', style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.45)),
                       const SizedBox(height: 16),
                       _comingSoonFeature(Icons.tune_rounded, 'Band and network selection'),
                       _comingSoonFeature(Icons.settings_input_antenna_rounded, 'Modem management'),
@@ -883,14 +791,7 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Available cellular readings depend on the modem and the information it exposes to the gateway.',
-                  style: TextStyle(
-                    color: Colors.white38,
-                    fontSize: 11,
-                    height: 1.4,
-                  ),
-                ),
+                const Text('Available cellular readings depend on the modem and the information it exposes to the gateway.', style: TextStyle(color: Colors.white38, fontSize: 11, height: 1.4)),
               ],
             ),
           ),
@@ -904,13 +805,8 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
-          Expanded(
-            child: Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-          ),
-          Text(
-            value,
-            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-          ),
+          Expanded(child: Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12))),
+          Text(value, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -942,7 +838,7 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
             : Colors.white70;
 
     return Scaffold(
-      body: Container(
+      body: _selectedTab == 0 ? Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -1115,7 +1011,8 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                               Text(
                                 'Recent activity',
                                 style: TextStyle(
-                                  color: Colors.white,                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -1205,16 +1102,8 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
         selectedIndex: _selectedTab,
         onDestinationSelected: (index) => setState(() => _selectedTab = index),
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.cell_tower_outlined),
-            selectedIcon: Icon(Icons.cell_tower_rounded),
-            label: 'Cellular',
-          ),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.cell_tower_outlined), selectedIcon: Icon(Icons.cell_tower_rounded), label: 'Cellular'),
         ],
       ),
     );
@@ -1582,7 +1471,8 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
                   },
                 ),
                 if (selectedMethod != 'http_upgrade')
-                  TextField(                    controller: sniCtrl,
+                  TextField(
+                    controller: sniCtrl,
                     decoration: const InputDecoration(
                       labelText: 'TLS SNI (blank uses proxy host)',
                     ),
