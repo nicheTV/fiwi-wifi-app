@@ -413,12 +413,11 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   }
 
   Future<void> _importAndPushFolder() async {
-  final result = await FilePicker.platform.pickFiles(type: FileType.any);
-  if (result == null || result.files.isEmpty) return;
+  final platformFile = await FilePicker.pickFile(type: FileType.any);
+  if (platformFile == null) return;
 
   try {
-    final platformFile = result.files.single;
-    // Read file data using the new API
+    // Read file data using the current FilePicker API.
     final bytes = await platformFile.readAsBytes();
     if (bytes == null) {
       _showSnack('Could not read file content.');
@@ -971,11 +970,11 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
   }
 
   Future<void> _loadExistingFolderIntoBuilder() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.any);
-    if (result == null || result.files.isEmpty) return;
+    final selectedFile = await FilePicker.pickFile(type: FileType.any);
+    if (selectedFile == null) return;
 
     try {
-      final bytes = await result.files.single.readAsBytes();
+      final bytes = await selectedFile.readAsBytes();
       if (bytes == null) {
         throw Exception('Could not read the selected file.');
       }
@@ -1235,7 +1234,7 @@ Future<void> _exportAndShareFile() async {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('FiWi Dev Studio'),
+          title: const Text('FiWi Dev Area'),
           actions: [
             if (widget.isCompiledHardcoded)
               const Padding(
