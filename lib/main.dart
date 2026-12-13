@@ -322,13 +322,15 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   int _totalConfigs = 0;
   int _expiresAt = 0;
 
-  // Live "Fiwi Signal" cellular state (no data usage counter)
-  int _signalBars = 0;
-  int _signalDbm = -120;
-  String _networkType = 'LTE';
-  String _carrier = 'Fiwi Signal';
+  // Radio telemetry is optional; null means the modem has not supplied a reading.
+  int? _signalBars;
+  int? _signalDbm;
+  bool _signalAvailable = false;
+  String _networkType = '';
+  String _carrier = '';
 
   List<String> _rawLogs = [];
+  List<String> _activityEntries = [];
   DateTime? _connectedSince;
   int _secretTapCount = 0;
 
@@ -336,6 +338,7 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadActivityLog();
     _fetchStatus();
     _startPolling();
   }
@@ -358,6 +361,29 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
     });
   }
 
+  Future<void> _loadActivityLog() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _activityEntries = prefs.getStringList('customer_activity_log') ?? [];
+    });
+  }
+
+  void _recordActivity(String message) {
+    final now = DateTime.now();
+    final stamp = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    setState(() {
+      _activityEntries.insert(0, '$stamp • $message');
+      if (_activityEntries.length > 40) {
+        _activityEntries.removeRange(40, _activityEntries.length);
+      }
+    });
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setStringList('customer_activity_log', List<String>.from(_activityEntries));
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -373,7 +399,18 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (!mounted) return;
-        final newStatus = data['status'] ?? 'IDLE';
+        final newStatus = (data['status'] ?? 'IDLE').toString();
+        final wasReachable = _routerReachable;
+        final previousStatus = _status;
+        final previousFolderName = _folderName;
+        final rawBars = data['signal_bars'];
+        final rawDbm = data['signal_dbm'];
+        final reportedNetwork = (data['network_type'] ?? '').toString();
+        final signalAvailable = data['signal_available'] == true ||
+            (data['signal_available'] == null &&
+                rawDbm is num &&
+                rawDbm > -120 &&
+                reportedNetwork != 'NO MODEM');
         setState(() {
           _routerReachable = true;
           _running = data['running'] ?? false;
@@ -386,11 +423,16 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
           _totalConfigs = data['total_configs'] ?? 0;
           _expiresAt = data['expires_at'] ?? 0;
 
-          // Live Fiwi Signal telemetry
-          _signalBars = (data['signal_bars'] ?? 3).clamp(0, 4);
-          _signalDbm = data['signal_dbm'] ?? -88;
-          _networkType = (data['network_type'] ?? 'LTE').toString();
-          _carrier = (data['carrier'] ?? 'Fiwi Signal').toString();
+          // Only display radio measurements explicitly supplied by the gateway.
+          _signalAvailable = signalAvailable;
+          _signalBars = signalAvailable && rawBars is num
+              ? rawBars.toInt().clamp(0, 4)
+              : null;
+          _signalDbm = signalAvailable && rawDbm is num
+              ? rawDbm.toInt()
+              : null;
+          _networkType = reportedNetwork == 'NO MODEM' ? '' : reportedNetwork;
+          _carrier = (data['carrier'] ?? '').toString();
 
           _rawLogs = List<String>.from(data['logs'] ?? []);
           if (newStatus == 'CONNECTED') {
@@ -399,15 +441,33 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
             _connectedSince = null;
           }
         });
+
+        if (!wasReachable) _recordActivity('FiWi router is available');
+        if (previousStatus != newStatus && newStatus == 'CONNECTED') {
+          _recordActivity('FiWi connection established');
+        } else if (previousStatus == 'CONNECTED' && newStatus == 'EXPIRED') {
+          _recordActivity('Service subscription has expired');
+        } else if (previousStatus == 'CONNECTED' && newStatus != 'CONNECTED') {
+          _recordActivity('Connection interrupted; FiWi is recovering');
+        }
+        if (previousFolderName != 'None' &&
+            _folderName != previousFolderName &&
+            _folderName != 'None') {
+          _recordActivity('FiWi configuration updated');
+        }
       }
     } catch (_) {
       if (!mounted) return;
+      final wasReachable = _routerReachable;
       setState(() {
         _routerReachable = false;
         _status = 'ROUTER OFFLINE';
-        _signalBars = 0;
+        _signalAvailable = false;
+        _signalBars = null;
+        _signalDbm = null;
         _connectedSince = null;
       });
+      if (wasReachable) _recordActivity('FiWi router connection lost');
     }
   }
 
@@ -610,11 +670,18 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   }
 
   String _signalQualityText() {
-    if (!_routerReachable || _signalBars == 0) return 'Searching tower...';
-    if (_signalBars == 4) return 'Excellent ($_signalDbm dBm)';
-    if (_signalBars == 3) return 'Strong ($_signalDbm dBm)';
-    if (_signalBars == 2) return 'Fair ($_signalDbm dBm)';
-    return 'Weak ($_signalDbm dBm)';
+    if (!_routerReachable) return 'Gateway unavailable';
+    if (!_signalAvailable || _signalBars == null) return 'Radio readings unavailable';
+    final quality = _signalBars == 4
+        ? 'Excellent'
+        : _signalBars == 3
+            ? 'Strong'
+            : _signalBars == 2
+                ? 'Fair'
+                : _signalBars == 1
+                    ? 'Weak'
+                    : 'Very weak';
+    return _signalDbm == null ? quality : '$quality ($_signalDbm dBm)';
   }
 
   double _healthScore() {
@@ -629,7 +696,10 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: List.generate(4, (index) {
-        final active = _routerReachable && index < _signalBars;
+        final active = _routerReachable &&
+            _signalAvailable &&
+            _signalBars != null &&
+            index < _signalBars!;
         return Container(
           width: 5,
           height: 7.0 + (index * 4.0),
@@ -785,24 +855,83 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  !_routerReachable || _signalBars == 0
-                                      ? 'Signal unavailable'
-                                      : _signalBars == 4
-                                          ? 'Excellent signal'
-                                          : _signalBars == 3
-                                              ? 'Strong signal'
-                                              : _signalBars == 2
-                                                  ? 'Fair signal'
-                                                  : 'Weak signal',
+                                  _signalQualityText(),
                                   style: const TextStyle(
                                     color: Colors.white60,
                                     fontSize: 12,
                                   ),
                                 ),
+                                if (_networkType.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _networkType,
+                                    style: const TextStyle(
+                                      color: Colors.white38,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                           _buildSignalBarsWidget(),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF121A24),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.history_rounded,
+                                  color: Color(0xFF00E5A8), size: 20),
+                              SizedBox(width: 9),
+                              Text(
+                                'Recent activity',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (_activityEntries.isEmpty)
+                            const Text(
+                              'No recent activity yet.',
+                              style: TextStyle(color: Colors.white54, fontSize: 12),
+                            )
+                          else
+                            ..._activityEntries.take(4).map(
+                              (entry) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 5),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(Icons.circle,
+                                        color: Color(0xFF00E5A8), size: 6),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        entry,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
