@@ -1,6 +1,6 @@
 # FiWi Flutter Companion App — Project Handoff
 
-**Last consolidated:** 2026-12-13  
+**Last consolidated:** 2026-12-14  
 **Repository:** `nicheTV/fiwi-wifi-app`  
 **Branch:** `main`  
 **Primary source:** `lib/main.dart`  
@@ -274,3 +274,41 @@ The AR750 runs Go daemon `nicheTV/fiwi-wifi-device`:
 - Keep changes incremental and inspect-first.
 - The app is the gateway companion, not the VPN engine.
 - The two repositories must remain compatible on `.folder` schema and API contract.
+
+
+---
+
+## 14. Latest UI handoff — GLB router model (2026-12-14)
+
+**User-approved design update; implementation is pending.**
+
+The user supplied the actual router model as `eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb` in the 2026-12-14 chat. The file is present in that chat's runtime at `/mnt/data/eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb`; do not assume this runtime path persists into a future chat. GLB header was verified: glTF 2.0, declared binary length 2,045,588 bytes. The earlier inspection summary reported 7,599 vertices, 10,886 triangles, one mesh, one material, and a 1024×1024 texture. Reinspect the uploaded file before relying on geometry/orientation details.
+
+### Approved appearance and placement
+- Replace the temporary custom-painted router widget with the user's supplied GLB model.
+- Do **not** show a surrounding tile/card/container, border, gradient panel, or decorative frame around the model.
+- Remove all GL.iNet name/wordmark branding from the displayed model/UI treatment where feasible; do not add a GL.iNet label.
+- Place the model in the **upper-right corner** of the Home dashboard, integrated into the existing layout rather than inside a separate tile.
+- Make it clearly visible and **not too small**; give it a prominent but balanced footprint.
+- Place the exact label **“AR750 Creta”** directly below the model.
+- Do not add a FiWi logo to the router casing unless the user later asks for it.
+- Preserve the existing Home dashboard, navigation, connection status, cellular page, Dev Area, and splash behavior unless a specific approved change requires otherwise.
+
+### Approved interaction
+- Start a gentle, continuous **automatic idle spin** when the dashboard/model appears; user believes the supplied model may already have auto-spin, but the prior inspection summary said the GLB contained no embedded animations. Verify the GLB animation channels before deciding. If there is no embedded rotation animation, implement idle rotation in Flutter.
+- On touch/drag, pause or yield to manual interaction so the user can rotate the model.
+- After the user releases the drag, smoothly resume automatic idle rotation.
+- Keep the model responsive and smooth; avoid excessively fast rotation.
+- User has approved this direction and replied “Ok”; proceed with integration without asking again about these already-approved design details.
+
+### Technical implementation notes
+- Current app source at the last inspection still uses `lib/router_3d_model.dart`, a CustomPainter approximation inside a 224 px decorated container. It is not the supplied GLB and has no auto-spin. Replace this widget rather than layering the GLB on top.
+- Last inspected `pubspec.yaml` had no 3D rendering dependency. Inspect available Flutter-compatible GLB rendering packages and select a maintained, Android-compatible option before editing dependencies. Keep dependencies/assets lean.
+- Add the GLB under a clear app asset path (for example `assets/models/ar750_creta.glb`) and register it in `pubspec.yaml`.
+- Verify model orientation and scale from the actual mesh bounds; earlier reported dimensions were model-space values and not physical measurements. Do not label those as centimetres/millimetres.
+- Keep all router daemon, tunnel, API, encrypted-folder, and OpenWrt configuration untouched. This is a Flutter presentation-only change.
+- Inspect current dashboard layout before editing. Do not remove or move unrelated dashboard components.
+- Build and verify a new Android release APK through the existing GitHub Actions workflow. Do not claim build success until the workflow and artifact are checked.
+
+### Current checkpoint / next action
+The GLB file has been re-uploaded in the current chat and is accessible to tools. Next: inspect its full scene/mesh/animation metadata, identify a suitable Flutter GLB renderer, then make the smallest required changes to the Flutter app and build a test APK. The previous successful APK was built from commit `8a9b65d629ad10bf7f32570d5603bedc57bf94cf` (workflow run `49151046294`); this is the baseline, not the current GLB implementation.
