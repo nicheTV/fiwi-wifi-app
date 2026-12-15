@@ -20,16 +20,17 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Initialize Android Wrapper & Cleartext HTTP
+      - name: Initialize Android Wrapper, Internet Permission & Cleartext HTTP
         run: |
           flutter create --platforms=android --org com.fiwi.wifi .
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
+          sed -i '/<manifest /a\    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
           GRADLE=android/app/build.gradle.kts
           sed -i 's|minSdk = flutter.minSdkVersion|minSdk = 24|' "$GRADLE"
           grep -n "minSdk" "$GRADLE"
-                   
+
           echo "----- $MANIFEST -----"
           cat "$MANIFEST"
           echo "----- android/build.gradle.kts (tail) -----"
@@ -42,6 +43,22 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --release --dart-define=DEV_PIN="$DEV_PIN"
+
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          if [ -z "$AAPT" ]; then
+            echo "Android build-tools aapt was not found."
+            exit 1
+          fi
+          echo "----- RELEASE APK PERMISSIONS -----"
+          "$AAPT" dump permissions "$APK"
+          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.INTERNET' || {
+            echo "ERROR: INTERNET permission is missing from the release APK."
+            exit 1
+          }
+          echo "Verified: INTERNET permission is present in the release APK."
+          echo "----- RELEASE APK SDK DETAILS -----"
+          "$AAPT" dump badging "$APK" | grep -E "sdkVersion|targetSdkVersion"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
