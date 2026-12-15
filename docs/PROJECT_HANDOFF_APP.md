@@ -318,7 +318,7 @@ The GLB file has been re-uploaded in the current chat and is accessible to tools
 - The re-uploaded GLB is valid glTF 2.0.
 - The supplied scene contains no embedded animation channels. Idle rotation is therefore handled by the model viewer, not by an animation embedded in the GLB.
 - The source mesh has 7,599 vertices and 10,886 triangles.
-- A mobile-optimized copy was prepared from the supplied model. The mesh remains intact; the texture atlas was reduced for the small dashboard display and the prominent underside manufacturer wordmark was retouched. The optimized file is available in the active chat runtime as `/mnt/data/ar750_creta.glb`.
+- A mobile-optimized copy was prepared from the supplied model (231,548 bytes). The mesh remains intact; the texture atlas was reduced to 256×256 for the small dashboard display and the prominent underside manufacturer wordmark was retouched. The optimized file is available in the active chat runtime as `/mnt/data/ar750_creta.glb`. It has not yet been committed to the repository.
 - Do not claim that the optimized model has been added to the repository until the binary asset is present at `assets/models/ar750_creta.glb`.
 
 ### Approved implementation approach
@@ -330,5 +330,5 @@ The GLB file has been re-uploaded in the current chat and is accessible to tools
 
 ### Current branch status
 - Working branch: `feature/ar750-creta-glb`.
-- Source edits are being staged on that branch. Do not fast-forward or merge to `main` until the actual model file is present at `assets/models/ar750_creta.glb`.
+- Source edits are committed on that branch; latest branch head before this handoff refresh was `8730dab87c1b1f6d406d0e1235bb6bc15e6a934f`. Do not fast-forward or merge to `main` until the actual model file is present at `assets/models/ar750_creta.glb`.
 - Build verification and APK artifact are pending. The app must be built and the model checked on an Android device before marking this feature complete.
