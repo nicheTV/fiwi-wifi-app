@@ -361,7 +361,7 @@ This section records the user's explicit task order and supersedes any earlier p
 - GLB integration is merged to main through PR #1, merge commit 1b187871bc7f916f3ff40ba55e151ff44fe5fccc.
 - APK workflow run #28 failed: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428502505
 - APK workflow run #29 also failed: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428580072
-- The user reports the recent app-side builds were red. Earlier investigation attributed repeated failures to Maven Central HTTP 429 responses while Gradle downloaded Kotlin dependencies. Verify the exact failed job logs before changing source or retrying; do not assume these are Dart/Flutter compile errors.
+- Both failed runs were inspected: #28 and #29 fail at Gradle task :webview_flutter_android:lintVitalAnalyzeRelease. Android Lint crashes while analyzing AndroidWebkitLibrary.g.kt with an internal NoSuchMethodError involving java.util.List.removeLast() and JavaDocParser.parseDataItem. This is an Android Lint/toolchain compatibility failure, not a Flutter/Dart compile error and not the earlier suspected Maven Central HTTP 429 issue. Diagnose the generated Android Gradle Plugin / lint / Kotlin toolchain versions before changing app source.
 - The previous successful APK is only a baseline and does not verify the merged GLB version.
 - The GLB is committed at assets/models/ar750_creta.glb; the 3D viewer source is lib/router_3d_model.dart.
 
@@ -410,3 +410,14 @@ Keep tests controlled; do not replace a live router's working active.folder unti
 ### Handoff rule
 
 Do not start the folder integration phase until the GLB UI adjustments are finished, the APK build is green, and the 3D view has been checked on Android. Once those are complete, go directly into the import/export test sequence above rather than returning to unrelated feature work.
+
+
+### Build failure investigation update (2026-12-15)
+
+Both GLB-era release builds (#28 and #29) fail in the same Android lint task:
+- Task: :webview_flutter_android:lintVitalAnalyzeRelease
+- Failure: “Unexpected failure during lint analysis” while analyzing AndroidWebkitLibrary.g.kt.
+- Root exception includes NoSuchMethodError involving java.util.List.removeLast() and JavaDocParser.parseDataItem.
+- This points to an Android Lint / Kotlin analysis toolchain incompatibility in the webview_flutter_android dependency path (used by the GLB model-viewer integration), not a Dart source compilation failure.
+- The previous Maven Central HTTP 429 diagnosis was not the cause of these two specific failed runs. Do not repeat that diagnosis for runs #28/#29.
+- Next diagnostic step: inspect build-apk.yml and the generated Android Gradle Plugin, Gradle wrapper, JDK and lint versions; resolve the lint/toolchain mismatch with the smallest reproducible build configuration change. Avoid changing app source or disabling all lint checks without evidence.
