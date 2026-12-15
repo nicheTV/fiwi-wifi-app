@@ -860,32 +860,46 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GestureDetector(
-                      onTap: _handleSecretTap,
-                      child: const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'FiWi WiFi',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final modelWidth = (constraints.maxWidth * 0.46)
+                            .clamp(148.0, 190.0)
+                            .toDouble();
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: _handleSecretTap,
+                                child: const Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'FiWi WiFi',
+                                      style: TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      'Your connection, simplified',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Color(0xFF00E5A8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Your connection, simplified',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF00E5A8),
-                            ),
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 8),
+                            Router3DModel(width: modelWidth),
+                          ],
+                        );
+                      },
                     ),
-                    const SizedBox(height: 20),
-                    const Router3DModel(),
                     const SizedBox(height: 20),
                     Container(
                       padding: const EdgeInsets.all(24),
