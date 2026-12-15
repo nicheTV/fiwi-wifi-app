@@ -348,3 +348,65 @@ This section supersedes the pending-asset / unmerged-branch status recorded in s
 - The merged source includes `model_viewer_plus: ^1.10.0`, `lib/router_3d_model.dart`, the Home header placement, transparent viewer, camera drag controls, 8-degree-per-second idle spin, 900 ms idle delay, and the label `AR750 Creta`.
 - Android build workflow run #28 is running: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428502505
 - Build, APK artifact retrieval, and physical Android testing remain pending. Do not mark the feature fully verified until those checks are complete.
+
+
+---
+
+## 17. Next execution plan — finish GLB UI, then verify folder workflows (2026-12-15)
+
+This section records the user's explicit task order and supersedes any earlier priority list that would start import/updater work before the current 3D model UI is finished.
+
+### Current build status — do not call the app build green
+
+- GLB integration is merged to main through PR #1, merge commit 1b187871bc7f916f3ff40ba55e151ff44fe5fccc.
+- APK workflow run #28 failed: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428502505
+- APK workflow run #29 also failed: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428580072
+- The user reports the recent app-side builds were red. Earlier investigation attributed repeated failures to Maven Central HTTP 429 responses while Gradle downloaded Kotlin dependencies. Verify the exact failed job logs before changing source or retrying; do not assume these are Dart/Flutter compile errors.
+- The previous successful APK is only a baseline and does not verify the merged GLB version.
+- The GLB is committed at assets/models/ar750_creta.glb; the 3D viewer source is lib/router_3d_model.dart.
+
+### Immediate phase — finish and verify the 3D model UI
+
+1. Inspect the current Home header layout and the actual rendered model sizing/position.
+2. Finish any remaining user-requested visual adjustments to the model/header. Preserve the approved no-card/no-tile treatment, prominent upper-right placement, and exact label “AR750 Creta”.
+3. Confirm drag interaction and gentle idle rotation behave as intended. The current widget uses model_viewer_plus, cameraControls: true, autoRotate: true, autoRotateDelay: 900, and rotationPerSecond: '8deg'; inspect the effect of touchAction: TouchAction.none if manual drag does not work on device.
+4. Diagnose the latest failed workflow from its job logs. If it is only a transient Maven Central 429, use a controlled retry; do not make unrelated dependency/source changes.
+5. Produce a successful APK artifact and test the GLB layout/interactions on the user's Android device. Do not mark the 3D work complete based on a merged PR alone.
+
+### Next phase — start immediately after 3D UI is finished
+
+The user explicitly wants the next work to be the app's local configuration import/export and encrypted folder integration tests, before expanding the hosted updater.
+
+**Existing implementation to verify, not assume complete:**
+- AES-GCM .folder encrypt/decrypt compatibility in FolderCrypto.
+- Local encrypted .folder selection/import and transfer to router POST /api/upload.
+- Profile JSON import/export and single/batch validation work previously committed (including commit 6fb063e in the app history); inspect the current main source before relying on that feature or claiming it is present.
+- The current inspected main.dart includes the ServerProfile, DecryptedFolderData, and FolderCrypto model/crypto code. Practical end-to-end testing remains outstanding.
+
+**Test sequence:**
+1. Import one valid JSON profile.
+2. Import multiple valid profiles as one batch.
+3. Confirm malformed/invalid profile data is rejected without partially applying the batch.
+4. Export profiles and re-import them; verify fields survive round-trip, including connection_method, legacy use_tls, SNI and payload rules.
+5. Import an encrypted .folder; decrypt locally and verify folder name, expiry, auto-start and all profiles.
+6. Export/re-import a .folder and verify AES-GCM compatibility with the Go daemon.
+7. Upload the package to a test router and confirm daemon status/profile count/active profile.
+8. Test connection using an imported profile and confirm profile rotation behavior.
+9. Test corrupt package rejection and replacement of an existing package without losing the known-good configuration.
+10. Verify the app presents the daemon's EXPIRED state and does not imply the package is active.
+
+Keep tests controlled; do not replace a live router's working active.folder until a backup/rollback path and test target are confirmed.
+
+### After local import/export verification — shared folder update workflow
+
+- Inspect the existing gateway configs/README.md and configs/manifest.json before extending them.
+- Complete the shared hosted package flow: check for update, download encrypted package, validate/decrypt, stage, show one explicit “Apply FiWi Update” action, then upload to router.
+- Preserve local/offline import/export as fallback.
+- No personal GitHub token embedded in the APK.
+- Test staging, failed download, invalid package, apply, daemon reload, and rollback behavior.
+- Keep package term/expiry semantics aligned with the daemon: 3- or 6-month package expiry is carried in the package; replacing a corrupt config must not reset or extend the original expiry. A new subscription issues a new package.
+- Verify app UI reflects daemon EXPIRED and other package states based on the actual API response. Do not treat UI-only expiry as enforcement; the daemon is authoritative.
+
+### Handoff rule
+
+Do not start the folder integration phase until the GLB UI adjustments are finished, the APK build is green, and the 3D view has been checked on Android. Once those are complete, go directly into the import/export test sequence above rather than returning to unrelated feature work.
