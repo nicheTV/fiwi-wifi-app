@@ -1270,6 +1270,7 @@ class DevBuilderScreen extends StatefulWidget {
 class _DevBuilderScreenState extends State<DevBuilderScreen> {
   final _folderNameCtrl = TextEditingController(text: 'FiWi-Jamaica-Pro');
   DateTime? _selectedExpiryDate = DateTime.now().add(const Duration(days: 30));
+  bool _autoStart = true;
   bool _debugLogMode = false; // False = INFO only, True = Full DEBUG
   final List<ServerProfile> _profiles = [];
   late List<String> _logs;
@@ -1345,6 +1346,7 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
             : DateTime.fromMillisecondsSinceEpoch(
                 decoded.expiresAt * 1000,
               );
+        _autoStart = decoded.autoStart;
         _profiles
           ..clear()
           ..addAll(decoded.profiles);
@@ -1670,14 +1672,23 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
         ? 0
         : _selectedExpiryDate!.millisecondsSinceEpoch ~/ 1000;
 
-    return FolderCrypto.encryptFolder(
-      folderName: _folderNameCtrl.text.trim().isEmpty
-          ? 'FiWi-Folder'
-          : _folderNameCtrl.text.trim(),
-      expiresAt: expiresAt,
-      autoStart: true,
-      profiles: _profiles,
-    );
+    try {
+      return await FolderCrypto.encryptFolder(
+        folderName: _folderNameCtrl.text.trim().isEmpty
+            ? 'FiWi-Folder'
+            : _folderNameCtrl.text.trim(),
+        expiresAt: expiresAt,
+        autoStart: _autoStart,
+        profiles: _profiles,
+      );
+    } on FormatException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Folder validation failed: ${e.message}')),
+        );
+      }
+      return null;
+    }
   }
 
   Future<void> _pushDirectToRouter() async {
@@ -1787,6 +1798,13 @@ Future<void> _exportAndShareFile() async {
                         onPressed: () => setState(() => _selectedExpiryDate = null),
                       ),
                     ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-start on gateway'),
+                    subtitle: const Text('Start FiWi automatically when the router boots or this folder is installed.'),
+                    value: _autoStart,
+                    onChanged: (value) => setState(() => _autoStart = value),
                   ),
                   Row(
                     children: [
