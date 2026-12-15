@@ -1,0 +1,1 @@
+Place the optimized supplied model at assets/models/ar750_creta.glb before merging this branch to main. The Flutter viewer expects this exact asset path. The file is not committed yet; build verification must wait until it is present.
