@@ -128,13 +128,13 @@ class ServerProfile {
 void _validateServerProfile(ServerProfile p) {
   const methods = {'http_upgrade', 'tls_http_upgrade', 'tls_direct'};
   if (p.name.trim().isEmpty) throw const FormatException('Profile name is required.');
-  if (p.proxyHost.trim().isEmpty || RegExp(r'[\\s/]').hasMatch(p.proxyHost)) {
+  if (p.proxyHost.trim().isEmpty || RegExp(r'[\s/]').hasMatch(p.proxyHost)) {
     throw const FormatException('A valid proxy_host is required.');
   }
   if (p.proxyPort < 1 || p.proxyPort > 65535) {
     throw const FormatException('proxy_port must be between 1 and 65535.');
   }
-  if (p.sshHost.trim().isEmpty || RegExp(r'[\\s/]').hasMatch(p.sshHost)) {
+  if (p.sshHost.trim().isEmpty || RegExp(r'[\s/]').hasMatch(p.sshHost)) {
     throw const FormatException('A valid ssh_host is required.');
   }
   if (p.sshPort < 1 || p.sshPort > 65535) {
