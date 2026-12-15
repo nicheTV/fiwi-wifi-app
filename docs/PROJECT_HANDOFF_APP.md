@@ -56,22 +56,20 @@ Current app source has default fallbacks:
 
 ## 4. New visual design decisions (approved direction)
 
-### 4.1 Interactive 3D GL.iNet Creta AR750 model
+### 4.1 Actual AR750 Creta GLB model
 
-The user likes the graphical LTE/signal-bar UI examples and wants a high-quality 3D model of the GL.iNet Creta AR750 placed in the top-right area of the main customer UI.
+The user supplied the actual AR750 Creta GLB. The approved treatment is:
+- Use the supplied GLB as a real interactive 3D model, replacing the temporary CustomPainter approximation.
+- Place it prominently in the upper-right of the Home header; do not put it in a tile, card, border, gradient panel, or decorative container.
+- Show **AR750 Creta** directly below the model.
+- Do not add FiWi branding to the router casing.
+- Do not add a GL.iNet brand label or GL.iNet product name in the app UI. Remove baked-in wordmark texture where feasible without damaging the model.
+- Use a gentle continuous idle rotation. Manual touch/drag must take priority; idle rotation resumes after release.
+- Keep the model responsive and sized for the phone dashboard.
+- Preserve the existing connection engine, dashboard status content, navigation, Cellular page, protected Dev Area, encrypted-folder workflow, and splash screen.
 
-Requirements:
-- Accurate GL-AR750 Creta appearance.
-- FiWi app logo/branding applied to the router casing.
-- Compact enough to fit in the upper-right without competing with primary connection status.
-- Users can drag with a finger to rotate/spin the model in place (horizontal and vertical interaction where practical).
-- Optional subtle idle animation.
-- Optional tap interaction to reveal a small device information panel.
-- Must be a real interactive 3D asset/rendering, not merely a static generated image.
-- Optimize asset size, GPU cost, memory and Android performance. Prefer a lightweight implementation and avoid slowing the dashboard.
-
-This is a planned UI feature, not yet implemented. A static image may be used only as a temporary visual placeholder, not as a substitute for the requested touch-controlled model.
-
+This is an approved design requirement. The exact GLB renderer, asset path, and implementation status are recorded in the latest dated handoff section below.
+  
 ### 4.2 Animated splash screen
 
 Current splash screen:
@@ -280,7 +278,7 @@ The AR750 runs Go daemon `nicheTV/fiwi-wifi-device`:
 
 ## 14. Latest UI handoff — GLB router model (2026-12-14)
 
-**User-approved design update; implementation is pending.**
+**User-approved design update; source implementation is committed on the working branch, with the binary model asset still pending.**
 
 The user supplied the actual router model as `eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb` in the 2026-12-14 chat. The file is present in that chat's runtime at `/mnt/data/eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb`; do not assume this runtime path persists into a future chat. GLB header was verified: glTF 2.0, declared binary length 2,045,588 bytes. The earlier inspection summary reported 7,599 vertices, 10,886 triangles, one mesh, one material, and a 1024×1024 texture. Reinspect the uploaded file before relying on geometry/orientation details.
 
@@ -311,4 +309,26 @@ The user supplied the actual router model as `eabac0bd-22b8-4d7c-9216-3ab355a323
 - Build and verify a new Android release APK through the existing GitHub Actions workflow. Do not claim build success until the workflow and artifact are checked.
 
 ### Current checkpoint / next action
-The GLB file has been re-uploaded in the current chat and is accessible to tools. Next: inspect its full scene/mesh/animation metadata, identify a suitable Flutter GLB renderer, then make the smallest required changes to the Flutter app and build a test APK. The previous successful APK was built from commit `8a9b65d629ad10bf7f32570d5603bedc57bf94cf` (workflow run `49151046294`); this is the baseline, not the current GLB implementation.
+The GLB file has been re-uploaded in the current chat and is accessible to tools. The optimized copy is available at `/mnt/data/ar750_creta.glb`. Source changes are committed on `feature/ar750-creta-glb`; add the optimized file at `assets/models/ar750_creta.glb`, then merge to `main`, run GitHub Actions, and test the APK on Android. The previous successful APK was built from commit `8a9b65d629ad10bf7f32570d5603bedc57bf94cf` (workflow run `49151046294`); this is the baseline, not the current GLB implementation.
+
+
+## 15. GLB integration implementation checkpoint (2026-12-14)
+
+### Confirmed source inspection
+- The re-uploaded GLB is valid glTF 2.0.
+- The supplied scene contains no embedded animation channels. Idle rotation is therefore handled by the model viewer, not by an animation embedded in the GLB.
+- The source mesh has 7,599 vertices and 10,886 triangles.
+- A mobile-optimized copy was prepared from the supplied model (231,548 bytes). The mesh remains intact; the texture atlas was reduced to 256×256 for the small dashboard display and the prominent underside manufacturer wordmark was retouched. The optimized file is available in the active chat runtime as `/mnt/data/ar750_creta.glb`. It has not yet been committed to the repository.
+- Do not claim that the optimized model has been added to the repository until the binary asset is present at `assets/models/ar750_creta.glb`.
+
+### Approved implementation approach
+- Use `model_viewer_plus: ^1.10.0`, a Flutter GLB/GLTF viewer using the model-viewer interaction model.
+- `Router3DModel` is a transparent, unframed viewer with camera drag controls, no zoom/pan, an 8-degree-per-second idle spin, and a 900 ms idle delay after interaction.
+- The exact label `AR750 Creta` sits immediately below the model.
+- The Home header is a responsive row: FiWi heading on the left, prominent model on the right.
+- The viewer package requires Dart 3.10+ and Android minSdk 24; the app workflow is updated to set minSdk 24 after generating the Android wrapper.
+
+### Current branch status
+- Working branch: `feature/ar750-creta-glb`.
+- Source edits are committed on that branch; latest branch head before this handoff refresh was `8730dab87c1b1f6d406d0e1235bb6bc15e6a934f`. Do not fast-forward or merge to `main` until the actual model file is present at `assets/models/ar750_creta.glb`.
+- Build verification and APK artifact are pending. The app must be built and the model checked on an Android device before marking this feature complete.
