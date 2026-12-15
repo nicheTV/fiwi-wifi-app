@@ -424,3 +424,24 @@ Both GLB-era release builds (#28 and #29) fail in the same Android lint task:
 
 
 - First controlled toolchain adjustment: build workflow commit b89d3e99851c6d83780f3432402636bb3cd2de9d changes the CI JDK from 17 to 21. This targets the observed List.removeLast() runtime mismatch; it is a diagnostic fix, not yet confirmed until a new APK workflow completes successfully.
+
+
+### Installed-device result — GLB model fails to display (2026-12-15)
+
+- User confirms APK workflow #32 is green and the APK is installed.
+- On device, the expected router model is replaced by the Android broken-image/error graphic and the text “image”.
+- Tapping/encountering the embedded viewer shows: `Web page not available`, URL `http://127.0.0.1:35885/`, `net::ERR_CACHE_MISS`.
+- The GLB is present in the repository at `assets/models/ar750_creta.glb` (231,548 bytes), and `pubspec.yaml` declares `assets/models/`. The viewer source path matches that asset path.
+- CI workflow generates Android project files, enables `android:usesCleartextTraffic="true"`, and sets minSdk 24. The local HTTP viewer requirement is therefore intentionally configured in the build workflow; verify the final installed APK manifest if symptoms suggest otherwise.
+- Current code uses `model_viewer_plus: ^1.10.0`, which renders Google's model-viewer web component inside Android WebView and serves bundled assets through a local HTTP proxy. A localhost URL is expected; the reported cache-miss is not proof of a corrupt GLB.
+- Package documentation warns that older Android System WebView / browser implementations may not support model-viewer features and can show a blank/broken viewer. The user's Android 10-era Galaxy S8 makes WebView/Chrome version a priority diagnostic, but this is not yet confirmed as the cause.
+- Current widget sets `cameraControls: true` together with `touchAction: TouchAction.none`. Revisit this after rendering works: `touchAction.none` may suppress touch gestures and conflict with the desired drag-to-rotate behavior.
+- Do not change the GLB or replace the viewer implementation until the first diagnostics are completed.
+
+**Next diagnostics:**
+1. Ask user to check/update both Google Chrome and Android System WebView from Play Store, then force-stop/reopen FiWi and retest.
+2. Record Android version and Android System WebView version on the test phone.
+3. If still failing, collect Android WebView/Logcat errors and verify the installed APK actually contains `assets/flutter_assets/assets/models/ar750_creta.glb`.
+4. Verify the generated release manifest contains `usesCleartextTraffic="true"` and minSdk 24.
+5. Test a known-good public GLB in a temporary diagnostic build only if necessary to separate WebView/render support from the bundled asset/proxy path. Do not leave an external model URL in production.
+6. Once the model renders, adjust `touchAction` to restore drag interaction while preserving auto-rotation and the approved header layout.
