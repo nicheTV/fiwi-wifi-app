@@ -185,6 +185,7 @@ class FolderCrypto {
     required int expiresAt,
     required bool autoStart,
     required List<ServerProfile> profiles,
+    List<int>? nonceOverride,
   }) async {
     final payloadMap = {
       'folder_name': folderName,
@@ -201,7 +202,7 @@ class FolderCrypto {
 
     final algorithm = AesGcm.with256bits();
     final secretKey = SecretKey(utf8.encode(sharedAesKey));
-    final nonce = algorithm.newNonce();
+    final nonce = nonceOverride ?? algorithm.newNonce();
 
     final secretBox = await algorithm.encrypt(
       plainBytes,
