@@ -26,6 +26,9 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|android:label="fiwi_wifi"|android:label="FiWi Wi-Fi"|' "$MANIFEST"
           sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
+          GRADLE=android/app/build.gradle.kts
+          sed -i 's|minSdk = flutter.minSdkVersion|minSdk = 24|' "$GRADLE"
+          grep -n "minSdk" "$GRADLE"
                    
           echo "----- $MANIFEST -----"
           cat "$MANIFEST"
