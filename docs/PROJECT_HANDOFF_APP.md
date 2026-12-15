@@ -278,7 +278,7 @@ The AR750 runs Go daemon `nicheTV/fiwi-wifi-device`:
 
 ## 14. Latest UI handoff — GLB router model (2026-12-14)
 
-**User-approved design update; implementation is pending.**
+**User-approved design update; source implementation is committed on the working branch, with the binary model asset still pending.**
 
 The user supplied the actual router model as `eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb` in the 2026-12-14 chat. The file is present in that chat's runtime at `/mnt/data/eabac0bd-22b8-4d7c-9216-3ab355a323bf.glb`; do not assume this runtime path persists into a future chat. GLB header was verified: glTF 2.0, declared binary length 2,045,588 bytes. The earlier inspection summary reported 7,599 vertices, 10,886 triangles, one mesh, one material, and a 1024×1024 texture. Reinspect the uploaded file before relying on geometry/orientation details.
 
@@ -309,7 +309,7 @@ The user supplied the actual router model as `eabac0bd-22b8-4d7c-9216-3ab355a323
 - Build and verify a new Android release APK through the existing GitHub Actions workflow. Do not claim build success until the workflow and artifact are checked.
 
 ### Current checkpoint / next action
-The GLB file has been re-uploaded in the current chat and is accessible to tools. Next: inspect its full scene/mesh/animation metadata, identify a suitable Flutter GLB renderer, then make the smallest required changes to the Flutter app and build a test APK. The previous successful APK was built from commit `8a9b65d629ad10bf7f32570d5603bedc57bf94cf` (workflow run `49151046294`); this is the baseline, not the current GLB implementation.
+The GLB file has been re-uploaded in the current chat and is accessible to tools. The optimized copy is available at `/mnt/data/ar750_creta.glb`. Source changes are committed on `feature/ar750-creta-glb`; add the optimized file at `assets/models/ar750_creta.glb`, then merge to `main`, run GitHub Actions, and test the APK on Android. The previous successful APK was built from commit `8a9b65d629ad10bf7f32570d5603bedc57bf94cf` (workflow run `49151046294`); this is the baseline, not the current GLB implementation.
 
 
 ## 15. GLB integration implementation checkpoint (2026-12-14)
