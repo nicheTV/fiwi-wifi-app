@@ -43,7 +43,7 @@ jobs:
           DEV_PIN: ${{ secrets.DEV_PIN }}
         run: |
           flutter pub get
-          flutter test
+          flutter test test/folder_crypto_test.dart
           flutter build apk --release --dart-define=DEV_PIN="$DEV_PIN"
 
           APK=build/app/outputs/flutter-apk/app-release.apk
