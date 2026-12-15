@@ -332,3 +332,19 @@ The GLB file has been re-uploaded in the current chat and is accessible to tools
 - Working branch: `feature/ar750-creta-glb`.
 - Source edits are committed on that branch; latest branch head before this handoff refresh was `8730dab87c1b1f6d406d0e1235bb6bc15e6a934f`. Do not fast-forward or merge to `main` until the actual model file is present at `assets/models/ar750_creta.glb`.
 - Build verification and APK artifact are pending. The app must be built and the model checked on an Android device before marking this feature complete.
+
+
+---
+
+## 16. GLB integration merged to main (2026-12-15)
+
+This section supersedes the pending-asset / unmerged-branch status recorded in sections 14 and 15.
+
+- The optimized model is committed at `assets/models/ar750_creta.glb` on `main`.
+- GitHub reports the file's decoded binary size as 231,548 bytes; its GLB header is glTF v2 and declares the same 231,548-byte length.
+- Git blob SHA: `c8d1091afcfe08cefed0e78a4f65fe19ac9704bc`.
+- The integration was merged through PR #1: https://github.com/nicheTV/fiwi-wifi-app/pull/1
+- Merge commit: `1b187871bc7f916f3ff40ba55e151ff44fe5fccc`.
+- The merged source includes `model_viewer_plus: ^1.10.0`, `lib/router_3d_model.dart`, the Home header placement, transparent viewer, camera drag controls, 8-degree-per-second idle spin, 900 ms idle delay, and the label `AR750 Creta`.
+- Android build workflow run #28 is running: https://github.com/nicheTV/fiwi-wifi-app/actions/runs/49428502505
+- Build, APK artifact retrieval, and physical Android testing remain pending. Do not mark the feature fully verified until those checks are complete.
