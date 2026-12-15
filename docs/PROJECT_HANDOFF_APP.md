@@ -421,3 +421,6 @@ Both GLB-era release builds (#28 and #29) fail in the same Android lint task:
 - This points to an Android Lint / Kotlin analysis toolchain incompatibility in the webview_flutter_android dependency path (used by the GLB model-viewer integration), not a Dart source compilation failure.
 - The previous Maven Central HTTP 429 diagnosis was not the cause of these two specific failed runs. Do not repeat that diagnosis for runs #28/#29.
 - Next diagnostic step: inspect build-apk.yml and the generated Android Gradle Plugin, Gradle wrapper, JDK and lint versions; resolve the lint/toolchain mismatch with the smallest reproducible build configuration change. Avoid changing app source or disabling all lint checks without evidence.
+
+
+- First controlled toolchain adjustment: build workflow commit b89d3e99851c6d83780f3432402636bb3cd2de9d changes the CI JDK from 17 to 21. This targets the observed List.removeLast() runtime mismatch; it is a diagnostic fix, not yet confirmed until a new APK workflow completes successfully.
