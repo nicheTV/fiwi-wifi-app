@@ -445,3 +445,18 @@ Both GLB-era release builds (#28 and #29) fail in the same Android lint task:
 4. Verify the generated release manifest contains `usesCleartextTraffic="true"` and minSdk 24.
 5. Test a known-good public GLB in a temporary diagnostic build only if necessary to separate WebView/render support from the bundled asset/proxy path. Do not leave an external model URL in production.
 6. Once the model renders, adjust `touchAction` to restore drag interaction while preserving auto-rotation and the approved header layout.
+
+---
+
+## 18. Status update (2026-12-22)
+
+- Release APK workflow (`4fcb907`) added `android.permission.INTERNET` and verified it via `aapt` in CI.
+- On branch `integration/reconcile-pr-and-ui-fixes` (built on PR #2 `feature/config-folder-contract`):
+  - Folder/profile schema validation, safe port parsing, `auto_start` toggle in Dev Studio, and shared Go/Flutter AES-GCM fixture test (`test/folder_crypto_test.dart`).
+  - Removed `touchAction: TouchAction.none` from `Router3DModel` so manual drag-to-rotate gestures work on device.
+  - Added explicit **Subscription expired** state in the Home dashboard status card (`_status == 'EXPIRED'`) instead of falling through to `"FiWi is preparing"`.
+  - Added **Clear** button on the customer `Recent activity` card (clears local `SharedPreferences` log) and **Clear Logs** button in the Dev Area `Diagnostics Logs` tab (calls `POST /api/logs/clear` on the router + clears local view).
+  - Added concentric full-screen expanding ripple rings (`_SplashRipplePainter`) to `AnimatedSplashScreen`, respecting `MediaQuery.maybeOf(context)?.disableAnimations`.
+- **Already present on `main`:** sanitized customer `Recent activity` log (`customer_activity_log`) and nullable signal telemetry (no hardcoded `3 / -88 / LTE` fallback).
+- **Still pending physical hardware:** verifying the AR750 Creta 3D model renders and drags on Android, end-to-end router upload/rotation/expiry tests, and hosted package updater after the first production `.folder` is published in `fiwi-wifi-device/configs/`.
+
