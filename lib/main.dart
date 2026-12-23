@@ -280,15 +280,21 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 2600),
     )..forward();
 
-    _fadeAnim = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _fadeAnim = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
+    );
     _scaleAnim = Tween<double>(begin: 0.82, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.6, curve: Curves.easeOutBack),
+      ),
     );
 
-    Timer(const Duration(milliseconds: 2400), () {
+    Timer(const Duration(milliseconds: 2700), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
@@ -309,24 +315,35 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(0, -0.15),
-            radius: 1.1,
+            center: Alignment(0, -0.05),
+            radius: 1.15,
             colors: [
               Color(0xFF103832),
               Color(0xFF0A0F14),
             ],
           ),
         ),
-        child: Center(
-          child: FadeTransition(
-            opacity: _fadeAnim,
-            child: ScaleTransition(
-              scale: _scaleAnim,
-              child: Column(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!reduceMotion)
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (_, __) => CustomPaint(
+                  painter: _SplashRipplePainter(progress: _controller.value),
+                ),
+              ),
+            Center(
+              child: FadeTransition(
+                opacity: _fadeAnim,
+                child: ScaleTransition(
+                  scale: _scaleAnim,
+                  child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
@@ -377,9 +394,45 @@ class _AnimatedSplashScreenState extends State<AnimatedSplashScreen>
             ),
           ),
         ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _SplashRipplePainter extends CustomPainter {
+  const _SplashRipplePainter({required this.progress});
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.46);
+    final maxRadius = math.sqrt(size.width * size.width + size.height * size.height) * 0.62;
+    const waveCount = 4;
+
+    for (var i = 0; i < waveCount; i++) {
+      final start = i * 0.16;
+      final local = ((progress - start) / (1.0 - start)).clamp(0.0, 1.0);
+      if (local <= 0.0 || local >= 1.0) continue;
+
+      final eased = Curves.easeOutCubic.transform(local);
+      final radius = 36.0 + (maxRadius - 36.0) * eased;
+      final opacity = (1.0 - eased) * 0.28;
+
+      final paint = Paint()
+        ..color = const Color(0xFF00E5A8).withOpacity(opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0 - (1.2 * eased);
+
+      canvas.drawCircle(center, radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplashRipplePainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 class ClientDashboardScreen extends StatefulWidget {
   const ClientDashboardScreen({super.key});
@@ -461,6 +514,15 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
     });
     SharedPreferences.getInstance().then((prefs) {
       prefs.setStringList('customer_activity_log', List<String>.from(_activityEntries));
+    });
+  }
+
+  Future<void> _clearActivityLog() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('customer_activity_log');
+    if (!mounted) return;
+    setState(() {
+      _activityEntries = [];
     });
   }
 
@@ -910,11 +972,14 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
   Widget build(BuildContext context) {
     final connected = _status == 'CONNECTED';
     final connecting = _status == 'CONNECTING';
+    final expired = _status == 'EXPIRED';
     final statusColor = connected
         ? const Color(0xFF00E5A8)
         : connecting
             ? Colors.amberAccent
-            : Colors.white70;
+            : expired
+                ? Colors.orangeAccent
+                : Colors.white70;
 
     return Scaffold(
       body: _selectedTab == 0 ? Container(
@@ -993,7 +1058,9 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                                 ? Icons.wifi_rounded
                                 : connecting
                                     ? Icons.wifi_find_rounded
-                                    : Icons.wifi_off_rounded,
+                                    : expired
+                                        ? Icons.event_busy_rounded
+                                        : Icons.wifi_off_rounded,
                             size: 58,
                             color: statusColor,
                           ),
@@ -1003,9 +1070,11 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                                 ? 'FiWi is connected'
                                 : connecting
                                     ? 'Connecting'
-                                    : _routerReachable
-                                        ? 'FiWi is preparing'
-                                        : 'FiWi device unavailable',
+                                    : expired
+                                        ? 'Subscription expired'
+                                        : _routerReachable
+                                            ? 'FiWi is preparing'
+                                            : 'FiWi device unavailable',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: statusColor,
@@ -1015,9 +1084,11 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            _routerReachable
-                                ? 'Your FiWi connection is being managed automatically.'
-                                : 'Connect to your FiWi Wi-Fi network to check its status.',
+                            expired
+                                ? 'Renew your FiWi package to restore service.'
+                                : _routerReachable
+                                    ? 'Your FiWi connection is being managed automatically.'
+                                    : 'Connect to your FiWi Wi-Fi network to check its status.',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Colors.white60,
@@ -1098,18 +1169,34 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.history_rounded,
+                              const Icon(Icons.history_rounded,
                                   color: Color(0xFF00E5A8), size: 20),
-                              SizedBox(width: 9),
-                              Text(
-                                'Recent activity',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
+                              const SizedBox(width: 9),
+                              const Expanded(
+                                child: Text(
+                                  'Recent activity',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
+                              if (_activityEntries.isNotEmpty)
+                                TextButton(
+                                  onPressed: _clearActivityLog,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.white54,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text(
+                                    'Clear',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 10),
@@ -1294,6 +1381,18 @@ class _DevBuilderScreenState extends State<DevBuilderScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _clearDevLogs() async {
+    try {
+      await http
+          .post(Uri.parse(routerUrl('/api/logs/clear')))
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _logs = [];
+    });
   }
 
   List<String> get _filteredLogs {
@@ -1915,9 +2014,20 @@ Future<void> _exportAndShareFile() async {
                         onSelectionChanged: (s) =>
                             setState(() => _debugLogMode = s.first),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.refresh),
-                        onPressed: _refreshDevLogs,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Clear Logs',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: _clearDevLogs,
+                          ),
+                          IconButton(
+                            tooltip: 'Refresh Logs',
+                            icon: const Icon(Icons.refresh),
+                            onPressed: _refreshDevLogs,
+                          ),
+                        ],
                       ),
                     ],
                   ),

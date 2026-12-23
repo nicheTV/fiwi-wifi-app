@@ -25,7 +25,6 @@ class Router3DModel extends StatelessWidget {
               cameraControls: true,
               disablePan: true,
               disableZoom: true,
-              touchAction: TouchAction.none,
               autoRotate: true,
               autoRotateDelay: 900,
               rotationPerSecond: '8deg',
